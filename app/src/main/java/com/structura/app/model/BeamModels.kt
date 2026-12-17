@@ -36,6 +36,11 @@ data class FrameSection(
     val stiffnessModifierV2: Double = 1.0
 )
 
+data class SegmentPointLoad(
+    val loadKn: Double,     // موجب للأسفل (kN)
+    val distanceFromStartM: Double // المسافة من بداية القطعة (m)
+)
+
 data class BeamSegment(
     val id: String,
     val startNodeId: String,
@@ -44,6 +49,7 @@ data class BeamSegment(
     val eModulusKnM2: Double,
     val iMomentM4: Double,
     val uniformLoadKnPerM: Double = 0.0,
+    val pointLoads: List<SegmentPointLoad> = emptyList(),
     val releaseStartMoment: Boolean = false,
     val releaseEndMoment: Boolean = false
 )
