@@ -20,11 +20,15 @@ class BeamDesignService(
     ): BeamDesignReport {
         val strategy = strategyFor(designCode)
         val activeCombo = combination ?: strategy.defaultCombinations().first()
+        val loadFactor = activeCombo.deadFactor + activeCombo.liveFactor
 
-        // تصعيد الحمل الموزع لكل قطعة وفق تركيبة الحمل المختارة
         val factoredSegments = segments.map { seg ->
-            val factoredLoad = seg.uniformLoadKnPerM * (activeCombo.deadFactor + activeCombo.liveFactor)
-            seg.copy(uniformLoadKnPerM = factoredLoad)
+            seg.copy(
+                uniformLoadKnPerM = seg.uniformLoadKnPerM * loadFactor,
+                pointLoads = seg.pointLoads.map { pt ->
+                    pt.copy(loadKn = pt.loadKn * loadFactor)
+                }
+            )
         }
 
         val analysisResult = analysisEngine.analyze(nodes, factoredSegments)
