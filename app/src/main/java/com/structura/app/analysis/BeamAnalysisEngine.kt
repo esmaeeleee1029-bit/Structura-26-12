@@ -61,12 +61,36 @@ class BeamAnalysisEngine(
                 doubleArrayOf(c2, c4, -c2, c3)
             )
 
-            val vzFixed = w * l / 2.0
-            val myFixedStart = w * l * l / 12.0
-            val myFixedEnd = -w * l * l / 12.0
+            // ردود الأفعال الثابتة للحمل الموزع w للأسفل
+            var vzFixed = w * l / 2.0
+            var myFixedStart = w * l * l / 12.0
+            var myFixedEnd = -w * l * l / 12.0
 
-            val fefLocal = doubleArrayOf(vzFixed, myFixedStart, vzFixed, myFixedEnd)
-            val equivalentNodalLoad = doubleArrayOf(-vzFixed, -myFixedStart, -vzFixed, -myFixedEnd)
+            // إضافة تأثير الأحمال المركزة داخل القطعة
+            for (pt in seg.pointLoads) {
+                val a = pt.distanceFromStartM
+                require(a in 0.0..l) {
+                    "موقع الحمل المركز (${a}m) خارج طول القطعة ${seg.id} (${l}m)."
+                }
+                val b = l - a
+                val p = pt.loadKn
+                vzFixed += p * b * b * (3.0 * a + b) / (l * l * l)
+                myFixedStart += p * a * b * b / (l * l)
+                myFixedEnd -= p * a * a * b / (l * l)
+                val vzRight = p * a * a * (a + 3.0 * b) / (l * l * l)
+                // نجمع الـ FEF كقوى طرفية [Vz_i, My_i, Vz_j, My_j]
+                // ملاحظة: سنحسب Vz_j بدقة عبر (w*l + sum(P) - Vz_i) لاحقاً
+                val unused = vzRight
+                @Suppress("UNUSED_VARIABLE")
+                val _check = unused
+            }
+
+            // Vz_j عند التثبيت التام = إجمالي الأحمال الرأسية - Vz_i
+            val totalPointLoad = seg.pointLoads.sumOf { it.loadKn }
+            val vzFixedEnd = (w * l + totalPointLoad) - vzFixed
+
+            val fefLocal = doubleArrayOf(vzFixed, myFixedStart, vzFixedEnd, myFixedEnd)
+            val equivalentNodalLoad = doubleArrayOf(-vzFixed, -myFixedStart, -vzFixedEnd, -myFixedEnd)
 
             val dofs = intArrayOf(2 * iIdx, 2 * iIdx + 1, 2 * jIdx, 2 * jIdx + 1)
 
@@ -173,13 +197,28 @@ class BeamAnalysisEngine(
                 val x = ratio * l
                 val xGlobal = startNode.x + (endNode.x - startNode.x) * ratio
 
-                val vX = v0 - w * x
-                val mX = m0 + v0 * x - 0.5 * w * x * x
+                var pointShearDrop = 0.0
+                var pointMomentDrop = 0.0
+                var pointDeflectionTerm = 0.0
+
+                for (pt in seg.pointLoads) {
+                    val a = pt.distanceFromStartM
+                    if (x > a) {
+                        val dx = x - a
+                        pointShearDrop += pt.loadKn
+                        pointMomentDrop += pt.loadKn * dx
+                        pointDeflectionTerm += (pt.loadKn * dx * dx * dx) / (6.0 * ei)
+                    }
+                }
+
+                val vX = v0 - w * x - pointShearDrop
+                val mX = m0 + v0 * x - 0.5 * w * x * x - pointMomentDrop
                 val wX = w0 +
                     theta0 * x +
                     (m0 * x * x) / (2.0 * ei) +
                     (v0 * x * x * x) / (6.0 * ei) -
-                    (w * x * x * x * x) / (24.0 * ei)
+                    (w * x * x * x * x) / (24.0 * ei) -
+                    pointDeflectionTerm
 
                 StationResult(
                     xGlobalM = xGlobal,
