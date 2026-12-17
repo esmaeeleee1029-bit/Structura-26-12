@@ -3,30 +3,13 @@ package com.structura.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +24,7 @@ import com.structura.app.model.BeamSegment
 import com.structura.app.model.FrameSection
 import com.structura.app.model.Material
 import com.structura.app.model.SegmentPointLoad
+import java.util.Locale
 
 private enum class BeamSupportPreset(val label: String) {
     SIMPLY_SUPPORTED("بسيط"),
@@ -68,7 +52,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StructuraBeamScreen() {
@@ -81,16 +64,18 @@ private fun StructuraBeamScreen() {
         mutableStateOf(DesignCode.ACI)
     }
 
-    val lengthInput by remember { mutableStateOf("6.0") }
-    val span2Input by remember { mutableStateOf("5.0") }
-    val uniformLoadInput by remember { mutableStateOf("15.0") }
-    val pointLoadInput by remember { mutableStateOf("40.0") }
-    val pointLoadPosInput by remember { mutableStateOf("3.0") }
+    var lengthInput by remember { mutableStateOf("6.0") }
+    var span2Input by remember { mutableStateOf("5.0") }
 
-    val widthCmInput by remember { mutableStateOf("30") }
-    val depthCmInput by remember { mutableStateOf("50") }
-    val fcInput by remember { mutableStateOf("30") }
-    val fyInput by remember { mutableStateOf("420") }
+    var uniformLoadInput by remember { mutableStateOf("15.0") }
+    var pointLoadInput by remember { mutableStateOf("40.0") }
+    var pointLoadPosInput by remember { mutableStateOf("3.0") }
+
+    var widthCmInput by remember { mutableStateOf("30") }
+    var depthCmInput by remember { mutableStateOf("50") }
+
+    var fcInput by remember { mutableStateOf("30") }
+    var fyInput by remember { mutableStateOf("420") }
 
     var report by remember {
         mutableStateOf<BeamDesignReport?>(null)
@@ -103,116 +88,12 @@ private fun StructuraBeamScreen() {
     val designService = remember {
         BeamDesignService()
     }
+
     val context = LocalContext.current
 
-    fun calculate() {
-        try {
-            val l1 = lengthInput.toDoubleOrNull()
-                ?.takeIf { it > 0.0 }
-                ?: error("أدخل طول بحر صحيحاً أكبر من الصفر.")
-
-            val l2 = span2Input.toDoubleOrNull()
-                ?.takeIf { it > 0.0 }
-                ?: error("أدخل طول البحر الثاني أو البروز بشكل صحيح.")
-
-            val w = uniformLoadInput.toDoubleOrNull()
-                ?.takeIf { it >= 0.0 }
-                ?: error("أدخل حملاً موزعاً صحيحاً.")
-
-            val p = pointLoadInput.toDoubleOrNull()
-                ?.takeIf { it >= 0.0 }
-                ?: error("أدخل حملاً مركزاً صحيحاً.")
-
-            val a = pointLoadPosInput.toDoubleOrNull()
-                ?: error("أدخل موقع الحمل المركز.")
-
-            val widthM = (
-                widthCmInput.toDoubleOrNull()
-                    ?.takeIf { it > 0.0 }
-                    ?: error("أدخل عرض المقطع بالسنتيمتر.")
-                ) / 100.0
-
-            val depthM = (
-                depthCmInput.toDoubleOrNull()
-                    ?.takeIf { it > 0.0 }
-                    ?: error("أدخل عمق المقطع بالسنتيمتر.")
-                ) / 100.0
-
-            val fc = fcInput.toDoubleOrNull()
-                ?.takeIf { it > 0.0 }
-                ?: error("أدخل مقاومة الخرسانة.")
-
-            val fy = fyInput.toDoubleOrNull()
-                ?.takeIf { it > 0.0 }
-                ?: error("أدخل مقاومة حديد التسليح.")
-
-            val eKnM2 = 25_000_000.0
-            val iM4 = (widthM * depthM * depthM * depthM) / 12.0
-
-            val modelPair: Pair<List<BeamNode>, List<BeamSegment>> =
-                when (selectedPreset) {
-                    BeamSupportPreset.SIMPLY_SUPPORTED ->
-                        BeamPresetFactory.simplySupported(l1, w, eKnM2, iM4)
-                    BeamSupportPreset.CANTILEVER ->
-                        BeamPresetFactory.cantilever(l1, w, eKnM2, iM4)
-                    BeamSupportPreset.OVERHANGING ->
-                        BeamPresetFactory.overhanging(l1, l2, w, eKnM2, iM4)
-                    BeamSupportPreset.FIXED_FIXED ->
-                        BeamPresetFactory.fixedFixed(l1, w, eKnM2, iM4)
-                    BeamSupportPreset.PROPPED_CANTILEVER ->
-                        BeamPresetFactory.proppedCantilever(l1, w, eKnM2, iM4)
-                    BeamSupportPreset.CONTINUOUS_2_SPANS ->
-                        BeamPresetFactory.continuousTwoSpans(l1, l2, w, eKnM2, iM4)
-                }
-
-            val (nodes, baseSegments) = modelPair
-
-            val segments = baseSegments.mapIndexed { index, seg ->
-                if (index == 0 && p > 0.0) {
-                    require(a >= 0.0 && a <= seg.lengthM) {
-                        "موقع الحمل المركز يجب أن يكون داخل طول القطعة الأولى."
-                    }
-                    seg.copy(
-                        pointLoads = listOf(
-                            SegmentPointLoad(
-                                loadKn = p,
-                                distanceFromStartM = a
-                            )
-                        )
-                    )
-                } else {
-                    seg
-                }
-            }
-
-            val material = Material(
-                name = "Concrete",
-                fckOrFc = fc,
-                fy = fy,
-                unitWeight = 25.0
-            )
-
-            val section = FrameSection(
-                name = "B_${widthCmInput}x${depthCmInput}",
-                width = widthM,
-                depth = depthM,
-                material = material
-            )
-
-            val sectionsMap = segments.associate { it.id to section }
-
-            report = designService.analyzeAndDesign(
-                nodes = nodes,
-                segments = segments,
-                sectionsBySegmentId = sectionsMap,
-                designCode = selectedCode
-            )
-
-            errorMessage = null
-        } catch (ex: Exception) {
-            report = null
-            errorMessage = ex.message ?: "حدث خطأ أثناء التحليل والتصميم."
-        }
+    fun clearResults() {
+        report = null
+        errorMessage = null
     }
 
     Column(
@@ -222,15 +103,23 @@ private fun StructuraBeamScreen() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+
         Text(
-            text = "STRUCTURA — تحليل وتصميم الكمرات",
-            style = MaterialTheme.typography.titleLarge,
+            text = "STRUCTURA",
+            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold
         )
 
         Text(
-            text = "نظام الاستناد",
-            fontWeight = FontWeight.SemiBold
+            text = "تحليل وتصميم الكمرات الخرسانية",
+            style = MaterialTheme.typography.titleMedium
+        )
+
+        HorizontalDivider()
+
+        Text(
+            text = "1- نظام الاستناد",
+            fontWeight = FontWeight.Bold
         )
 
         FlowRow(
@@ -238,50 +127,310 @@ private fun StructuraBeamScreen() {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             BeamSupportPreset.entries.forEach { preset ->
+
                 FilterChip(
                     selected = selectedPreset == preset,
                     onClick = {
                         selectedPreset = preset
-                        report = null
-                        errorMessage = null
+                        clearResults()
                     },
-                    label = { Text(preset.label) }
+                    label = {
+                        Text(preset.label)
+                    }
                 )
             }
         }
 
+        HorizontalDivider()
+
         Text(
-            text = "كود التصميم",
-            fontWeight = FontWeight.SemiBold
+            text = "2- كود التصميم",
+            fontWeight = FontWeight.Bold
         )
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             DesignCode.entries.forEach { code ->
+
                 FilterChip(
                     selected = selectedCode == code,
                     onClick = {
                         selectedCode = code
-                        report = null
-                        errorMessage = null
+                        clearResults()
                     },
-                    label = { Text(code.name) }
+                    label = {
+                        Text(code.name)
+                    }
                 )
             }
         }
 
-        Button(
-            onClick = { calculate() },
+        HorizontalDivider()
+
+        Text(
+            text = "3- أبعاد الكمرات",
+            fontWeight = FontWeight.Bold
+        )
+
+        NumberInput(
+            label = "عرض المقطع b (cm)",
+            value = widthCmInput,
+            onValueChange = {
+                widthCmInput = it
+                clearResults()
+            }
+        )
+
+        NumberInput(
+            label = "عمق المقطع h (cm)",
+            value = depthCmInput,
+            onValueChange = {
+                depthCmInput = it
+                clearResults()
+            }
+        )
+
+        HorizontalDivider()
+
+        Text(
+            text = "4- أطوال البحور",
+            fontWeight = FontWeight.Bold
+        )
+
+        NumberInput(
+            label = "طول البحر الأول L1 (m)",
+            value = lengthInput,
+            onValueChange = {
+                lengthInput = it
+                clearResults()
+            }
+        )
+
+        NumberInput(
+            label = "طول البحر الثاني أو البروز L2 (m)",
+            value = span2Input,
+            onValueChange = {
+                span2Input = it
+                clearResults()
+            }
+        )
+
+        HorizontalDivider()
+
+        Text(
+            text = "5- الأحمال",
+            fontWeight = FontWeight.Bold
+        )
+
+        NumberInput(
+            label = "الحمل الموزع w (kN/m)",
+            value = uniformLoadInput,
+            onValueChange = {
+                uniformLoadInput = it
+                clearResults()
+            }
+        )
+
+        NumberInput(
+            label = "الحمل المركز P (kN)",
+            value = pointLoadInput,
+            onValueChange = {
+                pointLoadInput = it
+                clearResults()
+            }
+        )
+
+        NumberInput(
+            label = "موقع الحمل المركز من بداية القطعة الأولى (m)",
+            value = pointLoadPosInput,
+            onValueChange = {
+                pointLoadPosInput = it
+                clearResults()
+            }
+        )
+
+        HorizontalDivider()
+
+        Text(
+            text = "6- خصائص المواد",
+            fontWeight = FontWeight.Bold
+        )
+
+        NumberInput(
+            label = "مقاومة الخرسانة fc (MPa)",
+            value = fcInput,
+            onValueChange = {
+                fcInput = it
+                clearResults()
+            }
+        )
+
+        NumberInput(
+            label = "مقاومة الحديد fy (MPa)",
+            value = fyInput,
+            onValueChange = {
+                fyInput = it
+                clearResults()
+            }
+        )        Button(
+            onClick = {
+
+                try {
+                    val l1 = lengthInput.toDoubleOrNull()
+                        ?.takeIf { it > 0.0 }
+                        ?: error("أدخل طول البحر الأول بصورة صحيحة.")
+
+                    val l2 = span2Input.toDoubleOrNull()
+                        ?.takeIf { it > 0.0 }
+                        ?: error("أدخل طول البحر الثاني أو البروز.")
+
+                    val w = uniformLoadInput.toDoubleOrNull()
+                        ?.takeIf { it >= 0.0 }
+                        ?: error("قيمة الحمل الموزع غير صحيحة.")
+
+                    val p = pointLoadInput.toDoubleOrNull()
+                        ?.takeIf { it >= 0.0 }
+                        ?: error("قيمة الحمل المركز غير صحيحة.")
+
+                    val a = pointLoadPosInput.toDoubleOrNull()
+                        ?: error("أدخل موقع الحمل المركز.")
+
+                    val widthM = (
+                        widthCmInput.toDoubleOrNull()
+                            ?.takeIf { it > 0.0 }
+                            ?: error("عرض المقطع غير صحيح.")
+                        ) / 100.0
+
+                    val depthM = (
+                        depthCmInput.toDoubleOrNull()
+                            ?.takeIf { it > 0.0 }
+                            ?: error("عمق المقطع غير صحيح.")
+                        ) / 100.0
+
+                    val fc = fcInput.toDoubleOrNull()
+                        ?.takeIf { it > 0.0 }
+                        ?: error("مقاومة الخرسانة غير صحيحة.")
+
+                    val fy = fyInput.toDoubleOrNull()
+                        ?.takeIf { it > 0.0 }
+                        ?: error("مقاومة الحديد غير صحيحة.")
+
+                    val eKnM2 = 25_000_000.0
+
+                    val iM4 =
+                        (widthM * depthM * depthM * depthM) / 12.0
+
+                    val modelPair:
+                        Pair<List<BeamNode>, List<BeamSegment>> =
+
+                        when (selectedPreset) {
+
+                            BeamSupportPreset.SIMPLY_SUPPORTED ->
+                                BeamPresetFactory.simplySupported(
+                                    l1, w, eKnM2, iM4
+                                )
+
+                            BeamSupportPreset.CANTILEVER ->
+                                BeamPresetFactory.cantilever(
+                                    l1, w, eKnM2, iM4
+                                )
+
+                            BeamSupportPreset.OVERHANGING ->
+                                BeamPresetFactory.overhanging(
+                                    l1, l2, w, eKnM2, iM4
+                                )
+
+                            BeamSupportPreset.FIXED_FIXED ->
+                                BeamPresetFactory.fixedFixed(
+                                    l1, w, eKnM2, iM4
+                                )
+
+                            BeamSupportPreset.PROPPED_CANTILEVER ->
+                                BeamPresetFactory.proppedCantilever(
+                                    l1, w, eKnM2, iM4
+                                )
+
+                            BeamSupportPreset.CONTINUOUS_2_SPANS ->
+                                BeamPresetFactory.continuousTwoSpans(
+                                    l1, l2, w, eKnM2, iM4
+                                )
+                        }
+
+                    val (nodes, baseSegments) = modelPair
+
+                    require(baseSegments.isNotEmpty()) {
+                        "لم يتم إنشاء أي قطعة للكمرة."
+                    }
+
+                    if (p > 0.0) {
+                        require(a >= 0.0 && a <= baseSegments[0].lengthM) {
+                            "موقع الحمل المركز يجب أن يكون داخل القطعة الأولى."
+                        }
+                    }
+
+                    val segments = baseSegments.mapIndexed { index, seg ->
+
+                        if (index == 0 && p > 0.0) {
+
+                            seg.copy(
+                                pointLoads = listOf(
+                                    SegmentPointLoad(
+                                        loadKn = p,
+                                        distanceFromStartM = a
+                                    )
+                                )
+                            )
+
+                        } else {
+                            seg
+                        }
+                    }
+
+                    val material = Material(
+                        name = "Concrete",
+                        fckOrFc = fc,
+                        fy = fy,
+                        unitWeight = 25.0
+                    )
+
+                    val section = FrameSection(
+                        name = "B_${widthCmInput}x${depthCmInput}",
+                        width = widthM,
+                        depth = depthM,
+                        material = material
+                    )
+
+                    val sectionsMap = segments.associate {
+                        it.id to section
+                    }
+
+                    report = designService.analyzeAndDesign(
+                        nodes = nodes,
+                        segments = segments,
+                        sectionsBySegmentId = sectionsMap,
+                        designCode = selectedCode
+                    )
+
+                    errorMessage = null
+
+                } catch (ex: Exception) {
+
+                    report = null
+
+                    errorMessage =
+                        ex.message ?: "حدث خطأ أثناء التحليل والتصميم."
+                }
+            },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("تحليل وتصميم")
-        }
+            Text("تحليل وتصميم الكمرة")
+        }        errorMessage?.let { err ->
 
-        errorMessage?.let { err ->
             Card(
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
+                    containerColor =
+                        MaterialTheme.colorScheme.errorContainer
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -294,44 +443,136 @@ private fun StructuraBeamScreen() {
         }
 
         report?.let { currentReport ->
+
+            HorizontalDivider()
+
             Card(
                 modifier = Modifier.fillMaxWidth()
             ) {
+
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+
                     Text(
-                        text = "التقرير — ${currentReport.designCode.name} (${currentReport.combination.name})",
+                        text = "تقرير STRUCTURA",
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
 
+                    Text(
+                        text = "كود التصميم: ${currentReport.designCode.name}"
+                    )
+
+                    Text(
+                        text = "تركيبة الأحمال: ${currentReport.combination.name}"
+                    )
+
+                    HorizontalDivider()
+
                     currentReport.segments.forEach { seg ->
+
                         Text(
-                            text = "القطعة ${seg.segmentId}: " +
-                                "Mmax = ${"%.2f".format(seg.maxMomentKnM)} kN.m | " +
-                                "Vmax = ${"%.2f".format(seg.maxShearKn)} kN",
-                            fontWeight = FontWeight.SemiBold
+                            text = "القطعة رقم ${seg.segmentId}",
+                            fontWeight = FontWeight.Bold
                         )
 
                         Text(
-                            text = "الترخيم = ${"%.2f".format(seg.maxDeflectionMm)} mm " +
-                                "(المسموح ${"%.2f".format(seg.allowableDeflectionMm)} mm) | " +
-                                "As = ${"%.1f".format(seg.requiredAsMm2)} mm² | " +
-                                "الحالة: ${seg.status}"
+                            text = "أقصى عزم Mmax = ${
+                                String.format(
+                                    Locale.US,
+                                    "%.2f",
+                                    seg.maxMomentKnM
+                                )
+                            } kN.m"
                         )
 
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "أقصى قص Vmax = ${
+                                String.format(
+                                    Locale.US,
+                                    "%.2f",
+                                    seg.maxShearKn
+                                )
+                            } kN"
+                        )
+
+                        Text(
+                            text = "الترخيم = ${
+                                String.format(
+                                    Locale.US,
+                                    "%.2f",
+                                    seg.maxDeflectionMm
+                                )
+                            } mm"
+                        )
+
+                        Text(
+                            text = "الترخيم المسموح = ${
+                                String.format(
+                                    Locale.US,
+                                    "%.2f",
+                                    seg.allowableDeflectionMm
+                                )
+                            } mm"
+                        )
+
+                        Text(
+                            text = "مساحة حديد التسليح المطلوبة As = ${
+                                String.format(
+                                    Locale.US,
+                                    "%.1f",
+                                    seg.requiredAsMm2
+                                )
+                            } mm²"
+                        )
+
+                        Text(
+                            text = "حالة التصميم: ${seg.status}",
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        HorizontalDivider()
                     }
 
                     Button(
-                        onClick = { BeamCsvExporter.exportAndShare(context, currentReport) },
+                        onClick = {
+                            try {
+                                BeamCsvExporter.exportAndShare(
+                                    context,
+                                    currentReport
+                                )
+                            } catch (ex: Exception) {
+                                errorMessage =
+                                    ex.message ?: "تعذر تصدير التقرير."
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("تصدير التقرير (CSV)")
+                        Text("تصدير التقرير CSV")
                     }
                 }
             }
         }
     }
+}@Composable
+private fun NumberInput(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit
+) {
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = {
+            Text(label)
+        },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Decimal
+        )
+    )
 }
