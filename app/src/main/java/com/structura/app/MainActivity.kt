@@ -5,14 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.structura.app.analysis.BeamPresetFactory
 import com.structura.app.design.BeamDesignReport
@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StructuraBeamScreen() {
@@ -127,7 +128,6 @@ private fun StructuraBeamScreen() {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             BeamSupportPreset.entries.forEach { preset ->
-
                 FilterChip(
                     selected = selectedPreset == preset,
                     onClick = {
@@ -152,7 +152,6 @@ private fun StructuraBeamScreen() {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             DesignCode.entries.forEach { code ->
-
                 FilterChip(
                     selected = selectedCode == code,
                     onClick = {
@@ -273,9 +272,10 @@ private fun StructuraBeamScreen() {
                 fyInput = it
                 clearResults()
             }
-        )        Button(
-            onClick = {
+        )
 
+        Button(
+            onClick = {
                 try {
                     val l1 = lengthInput.toDoubleOrNull()
                         ?.takeIf { it > 0.0 }
@@ -317,44 +317,27 @@ private fun StructuraBeamScreen() {
                         ?: error("مقاومة الحديد غير صحيحة.")
 
                     val eKnM2 = 25_000_000.0
+                    val iM4 = (widthM * depthM * depthM * depthM) / 12.0
 
-                    val iM4 =
-                        (widthM * depthM * depthM * depthM) / 12.0
-
-                    val modelPair:
-                        Pair<List<BeamNode>, List<BeamSegment>> =
-
+                    val modelPair: Pair<List<BeamNode>, List<BeamSegment>> =
                         when (selectedPreset) {
-
                             BeamSupportPreset.SIMPLY_SUPPORTED ->
-                                BeamPresetFactory.simplySupported(
-                                    l1, w, eKnM2, iM4
-                                )
+                                BeamPresetFactory.simplySupported(l1, w, eKnM2, iM4)
 
                             BeamSupportPreset.CANTILEVER ->
-                                BeamPresetFactory.cantilever(
-                                    l1, w, eKnM2, iM4
-                                )
+                                BeamPresetFactory.cantilever(l1, w, eKnM2, iM4)
 
                             BeamSupportPreset.OVERHANGING ->
-                                BeamPresetFactory.overhanging(
-                                    l1, l2, w, eKnM2, iM4
-                                )
+                                BeamPresetFactory.overhanging(l1, l2, w, eKnM2, iM4)
 
                             BeamSupportPreset.FIXED_FIXED ->
-                                BeamPresetFactory.fixedFixed(
-                                    l1, w, eKnM2, iM4
-                                )
+                                BeamPresetFactory.fixedFixed(l1, w, eKnM2, iM4)
 
                             BeamSupportPreset.PROPPED_CANTILEVER ->
-                                BeamPresetFactory.proppedCantilever(
-                                    l1, w, eKnM2, iM4
-                                )
+                                BeamPresetFactory.proppedCantilever(l1, w, eKnM2, iM4)
 
                             BeamSupportPreset.CONTINUOUS_2_SPANS ->
-                                BeamPresetFactory.continuousTwoSpans(
-                                    l1, l2, w, eKnM2, iM4
-                                )
+                                BeamPresetFactory.continuousTwoSpans(l1, l2, w, eKnM2, iM4)
                         }
 
                     val (nodes, baseSegments) = modelPair
@@ -370,9 +353,7 @@ private fun StructuraBeamScreen() {
                     }
 
                     val segments = baseSegments.mapIndexed { index, seg ->
-
                         if (index == 0 && p > 0.0) {
-
                             seg.copy(
                                 pointLoads = listOf(
                                     SegmentPointLoad(
@@ -381,7 +362,6 @@ private fun StructuraBeamScreen() {
                                     )
                                 )
                             )
-
                         } else {
                             seg
                         }
@@ -413,24 +393,20 @@ private fun StructuraBeamScreen() {
                     )
 
                     errorMessage = null
-
                 } catch (ex: Exception) {
-
                     report = null
-
-                    errorMessage =
-                        ex.message ?: "حدث خطأ أثناء التحليل والتصميم."
+                    errorMessage = ex.message ?: "حدث خطأ أثناء التحليل والتصميم."
                 }
             },
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("تحليل وتصميم الكمرة")
-        }        errorMessage?.let { err ->
+        }
 
+        errorMessage?.let { err ->
             Card(
                 colors = CardDefaults.cardColors(
-                    containerColor =
-                        MaterialTheme.colorScheme.errorContainer
+                    containerColor = MaterialTheme.colorScheme.errorContainer
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -443,18 +419,15 @@ private fun StructuraBeamScreen() {
         }
 
         report?.let { currentReport ->
-
             HorizontalDivider()
 
             Card(
                 modifier = Modifier.fillMaxWidth()
             ) {
-
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-
                     Text(
                         text = "تقرير STRUCTURA",
                         style = MaterialTheme.typography.titleLarge,
@@ -472,7 +445,6 @@ private fun StructuraBeamScreen() {
                     HorizontalDivider()
 
                     currentReport.segments.forEach { seg ->
-
                         Text(
                             text = "القطعة رقم ${seg.segmentId}",
                             fontWeight = FontWeight.Bold
@@ -480,51 +452,31 @@ private fun StructuraBeamScreen() {
 
                         Text(
                             text = "أقصى عزم Mmax = ${
-                                String.format(
-                                    Locale.US,
-                                    "%.2f",
-                                    seg.maxMomentKnM
-                                )
+                                String.format(Locale.US, "%.2f", seg.maxMomentKnM)
                             } kN.m"
                         )
 
                         Text(
                             text = "أقصى قص Vmax = ${
-                                String.format(
-                                    Locale.US,
-                                    "%.2f",
-                                    seg.maxShearKn
-                                )
+                                String.format(Locale.US, "%.2f", seg.maxShearKn)
                             } kN"
                         )
 
                         Text(
                             text = "الترخيم = ${
-                                String.format(
-                                    Locale.US,
-                                    "%.2f",
-                                    seg.maxDeflectionMm
-                                )
+                                String.format(Locale.US, "%.2f", seg.maxDeflectionMm)
                             } mm"
                         )
 
                         Text(
                             text = "الترخيم المسموح = ${
-                                String.format(
-                                    Locale.US,
-                                    "%.2f",
-                                    seg.allowableDeflectionMm
-                                )
+                                String.format(Locale.US, "%.2f", seg.allowableDeflectionMm)
                             } mm"
                         )
 
                         Text(
                             text = "مساحة حديد التسليح المطلوبة As = ${
-                                String.format(
-                                    Locale.US,
-                                    "%.1f",
-                                    seg.requiredAsMm2
-                                )
+                                String.format(Locale.US, "%.1f", seg.requiredAsMm2)
                             } mm²"
                         )
 
@@ -544,8 +496,7 @@ private fun StructuraBeamScreen() {
                                     currentReport
                                 )
                             } catch (ex: Exception) {
-                                errorMessage =
-                                    ex.message ?: "تعذر تصدير التقرير."
+                                errorMessage = ex.message ?: "تعذر تصدير التقرير."
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -556,13 +507,14 @@ private fun StructuraBeamScreen() {
             }
         }
     }
-}@Composable
+}
+
+@Composable
 private fun NumberInput(
     label: String,
     value: String,
     onValueChange: (String) -> Unit
 ) {
-
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
