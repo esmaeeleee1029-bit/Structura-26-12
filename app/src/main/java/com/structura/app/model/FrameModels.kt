@@ -1,11 +1,11 @@
 package com.structura.app.model
 
 enum class FrameElementType {
-    BEAM,
-    COLUMN
+    COLUMN,
+    BEAM
 }
 
-data class FrameRestraints(
+data class NodeRestraints(
     val ux: Boolean = false,
     val uy: Boolean = false,
     val rz: Boolean = false
@@ -15,7 +15,14 @@ data class FrameNode(
     val id: String,
     val xM: Double,
     val yM: Double,
-    val restraints: FrameRestraints = FrameRestraints()
+    val restraints: NodeRestraints = NodeRestraints()
+)
+
+data class FrameSection(
+    val name: String,
+    val width: Double,
+    val depth: Double,
+    val material: Material
 )
 
 data class FrameElement(
@@ -42,7 +49,15 @@ data class FrameElementResult(
     val maxMomentKnM: Double
 )
 
+data class FrameSupportReaction(
+    val nodeId: String,
+    val rxKn: Double,
+    val ryKn: Double,
+    val mzKnM: Double
+)
+
 data class FrameDesignReport(
     val title: String,
-    val elements: List<FrameElementResult>
+    val elements: List<FrameElementResult>,
+    val reactions: List<FrameSupportReaction> = emptyList()
 )
