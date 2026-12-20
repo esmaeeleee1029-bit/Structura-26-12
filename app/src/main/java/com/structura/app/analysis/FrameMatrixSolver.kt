@@ -3,8 +3,10 @@ package com.structura.app.analysis
 import com.structura.app.model.FrameDesignReport
 import com.structura.app.model.FrameElement
 import com.structura.app.model.FrameElementResult
+import com.structura.app.model.FrameElementType
 import com.structura.app.model.FrameNode
 import com.structura.app.model.NodalLoad
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -33,7 +35,15 @@ object FrameMatrixSolver {
             fGlobal[base + 2] += load.mzKnM
         }
 
-        val elementCache = mutableListOf<Triple<FrameElement, DoubleArray, IntArray>>()
+        data class CachedElement(
+            val element: FrameElement,
+            val map: IntArray,
+            val fefLocal: DoubleArray,
+            val kLocal: Array<DoubleArray>,
+            val t: Array<DoubleArray>
+        )
+
+        val cached = mutableListOf<CachedElement>()
 
         elements.forEach { el ->
             val n1 = nodes[nodeIndex.getValue(el.startNodeId)]
@@ -45,7 +55,7 @@ object FrameMatrixSolver {
             val c = cos(angle)
             val s = sin(angle)
 
-            val eKnM2 = el.section.material.fckOrFc.let { 25_000_000.0 }
+            val eKnM2 = 25_000_000.0
             val area = el.section.width * el.section.depth
             val inertia = (el.section.width * el.section.depth * el.section.depth * el.section.depth) / 12.0
 
@@ -53,18 +63,29 @@ object FrameMatrixSolver {
             val t = transformationMatrix(c, s)
             val kElem = multiplyTriple(t, kLocal)
 
+            val fefLocal = if (el.type == FrameElementType.BEAM && el.distributedLoadKnM != 0.0) {
+                val w = el.distributedLoadKnM
+                val v = 0.5 * w * length
+                val m = (w * length * length) / 12.0
+                doubleArrayOf(0.0, -v, -m, 0.0, -v, m)
+            } else {
+                DoubleArray(6)
+            }
+
+            val fefGlobal = applyTranspose(t, fefLocal)
+
             val i1 = nodeIndex.getValue(el.startNodeId) * dofPerNode
             val i2 = nodeIndex.getValue(el.endNodeId) * dofPerNode
             val map = intArrayOf(i1, i1 + 1, i1 + 2, i2, i2 + 1, i2 + 2)
 
             for (r in 0 until 6) {
+                fGlobal[map[r]] -= fefGlobal[r]
                 for (col in 0 until 6) {
                     kGlobal[map[r]][map[col]] += kElem[r][col]
                 }
             }
 
-            val localVec = DoubleArray(6)
-            elementCache.add(Triple(el, localVec, map))
+            cached.add(CachedElement(el, map, fefLocal, kLocal, t))
         }
 
         val restrained = BooleanArray(nDof)
@@ -78,28 +99,18 @@ object FrameMatrixSolver {
         val freeDofs = (0 until nDof).filter { !restrained[it] }
         val uGlobal = solveLinearSystem(kGlobal, fGlobal, freeDofs)
 
-        val results = elementCache.map { (el, _, map) ->
-            val n1 = nodes[nodeIndex.getValue(el.startNodeId)]
-            val n2 = nodes[nodeIndex.getValue(el.endNodeId)]
-            val length = hypot(n2.xM - n1.xM, n2.yM - n1.yM).coerceAtLeast(1e-6)
-            val angle = atan2(n2.yM - n1.yM, n2.xM - n1.xM)
-            val t = transformationMatrix(cos(angle), sin(angle))
-
-            val uElem = DoubleArray(6) { i -> uGlobal[map[i]] }
-            val eKnM2 = 25_000_000.0
-            val area = el.section.width * el.section.depth
-            val inertia = (el.section.width * el.section.depth * el.section.depth * el.section.depth) / 12.0
-            val kLocal = localFrameStiffness(eKnM2, area, inertia, length)
-
-            val uLocal = applyTranspose(t, uElem)
-            val fLocal = multiplyVec(kLocal, uLocal)
+        val results = cached.map { item ->
+            val uElem = DoubleArray(6) { i -> uGlobal[item.map[i]] }
+            val uLocal = applyTranspose(item.t, uElem)
+            val elasticLocal = multiplyVec(item.kLocal, uLocal)
+            val fLocal = DoubleArray(6) { i -> elasticLocal[i] + item.fefLocal[i] }
 
             FrameElementResult(
-                elementId = el.id,
-                type = el.type,
-                axialKn = kotlin.math.abs(fLocal[3]),
-                maxShearKn = maxOf(kotlin.math.abs(fLocal[1]), kotlin.math.abs(fLocal[4])),
-                maxMomentKnM = maxOf(kotlin.math.abs(fLocal[2]), kotlin.math.abs(fLocal[5]))
+                elementId = item.element.id,
+                type = item.element.type,
+                axialKn = abs(fLocal[3]),
+                maxShearKn = maxOf(abs(fLocal[1]), abs(fLocal[4])),
+                maxMomentKnM = maxOf(abs(fLocal[2]), abs(fLocal[5]))
             )
         }
 
@@ -185,13 +196,13 @@ object FrameMatrixSolver {
         for (col in 0 until n) {
             var pivot = col
             for (row in col + 1 until n) {
-                if (kotlin.math.abs(a[row][col]) > kotlin.math.abs(a[pivot][col])) pivot = row
+                if (abs(a[row][col]) > abs(a[pivot][col])) pivot = row
             }
             val tmp = a[col]
             a[col] = a[pivot]
             a[pivot] = tmp
             val div = a[col][col]
-            if (kotlin.math.abs(div) < 1e-12) continue
+            if (abs(div) < 1e-12) continue
             for (c in col..n) a[col][c] /= div
             for (row in 0 until n) {
                 if (row == col) continue
