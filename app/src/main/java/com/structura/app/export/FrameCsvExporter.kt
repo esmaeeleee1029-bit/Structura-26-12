@@ -57,12 +57,12 @@ object FrameCsvExporter {
         sb.appendLine()
 
         sb.appendLine("Elements Results")
-        sb.appendLine("ElementId,Type,StartNode,EndNode,DistributedLoad_kN_m,Axial_kN,MaxShear_kN,MaxMoment_kN_m")
+        sb.appendLine("ElementId,Type,StartNode,EndNode,DistributedLoad_kN_m,Axial_kN,MaxShear_kN,MaxMoment_kN_m,StartMoment_kN_m,EndMoment_kN_m")
         report.elements.forEach { res ->
             val src = elementMap[res.elementId]
             val loadVal = if (src?.type == FrameElementType.BEAM) fmt(src.distributedLoadKnM) else "0.00"
             sb.appendLine(
-                "${escapeCsv(res.elementId)},${res.type.name},${escapeCsv(src?.startNodeId.orEmpty())},${escapeCsv(src?.endNodeId.orEmpty())},$loadVal,${fmt(res.axialKn)},${fmt(res.maxShearKn)},${fmt(res.maxMomentKnM)}"
+                "${escapeCsv(res.elementId)},${res.type.name},${escapeCsv(src?.startNodeId.orEmpty())},${escapeCsv(src?.endNodeId.orEmpty())},$loadVal,${fmt(res.axialKn)},${fmt(res.maxShearKn)},${fmt(res.maxMomentKnM)},${fmt(res.startMomentKnM)},${fmt(res.endMomentKnM)}"
             )
         }
 
