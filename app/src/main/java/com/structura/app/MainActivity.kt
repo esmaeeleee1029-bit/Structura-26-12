@@ -21,6 +21,7 @@ import com.structura.app.design.BeamDesignReport
 import com.structura.app.design.BeamDesignService
 import com.structura.app.design.DesignCode
 import com.structura.app.export.BeamCsvExporter
+import com.structura.app.export.FrameCsvExporter
 import com.structura.app.model.BeamNode
 import com.structura.app.model.BeamSegment
 import com.structura.app.model.FrameDesignReport
@@ -357,7 +358,7 @@ private fun StructuraBeamScreen() {
             ) {
                 Text("تحليل وتصميم الكمرة")
             }
-                        report?.let { currentReport ->
+            report?.let { currentReport ->
                 HorizontalDivider()
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -540,7 +541,19 @@ private fun StructuraBeamScreen() {
                 FrameResultsDashboard(
                     frameReport = currentFrame,
                     nodes = frameNodes,
-                    elements = frameElements
+                    elements = frameElements,
+                    onExportCsv = {
+                        try {
+                            FrameCsvExporter.exportAndShare(
+                                context = context,
+                                report = currentFrame,
+                                nodes = frameNodes,
+                                elements = frameElements
+                            )
+                        } catch (ex: Exception) {
+                            errorMessage = ex.message ?: "تعذر تصدير تقرير الإطار CSV."
+                        }
+                    }
                 )
             }
                 }
