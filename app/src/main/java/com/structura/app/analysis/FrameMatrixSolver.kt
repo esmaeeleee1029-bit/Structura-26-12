@@ -30,8 +30,6 @@ object FrameMatrixSolver {
         val globalF = DoubleArray(dofCount)
         val equivalentF = DoubleArray(dofCount)
 
-        val elementResults = mutableListOf<FrameElementResult>()
-
         elements.forEach { el ->
             val startIdx = nodeIndex[el.startNodeId]
                 ?: error("العقدة الابتدائية غير موجودة: ${el.startNodeId}")
@@ -85,45 +83,6 @@ object FrameMatrixSolver {
                     globalK[mapDofs[r]][mapDofs[c]] += globalElementK[r][c]
                 }
             }
-
-            val axialApprox = if (el.type == FrameElementType.COLUMN) {
-                val totalLoadAbove = elements
-                    .filter { it.type == FrameElementType.BEAM }
-                    .sumOf { b ->
-                        val bn1 = nodes.firstOrNull { it.id == b.startNodeId }
-                        val bn2 = nodes.firstOrNull { it.id == b.endNodeId }
-                        val bLen = if (bn1 != null && bn2 != null) {
-                            hypot(bn2.xM - bn1.xM, bn2.yM - bn1.yM)
-                        } else {
-                            0.0
-                        }
-                        b.distributedLoadKnM * bLen
-                    }
-                val colCount = max(elements.count { it.type == FrameElementType.COLUMN }, 1)
-                totalLoadAbove / colCount
-            } else {
-                0.0
-            }
-
-            val maxShear = if (el.type == FrameElementType.BEAM) {
-                abs(el.distributedLoadKnM) * lengthM / 2.0
-            } else {
-                0.0
-            }
-
-            val maxMoment = if (el.type == FrameElementType.BEAM) {
-                abs(el.distributedLoadKnM) * lengthM * lengthM / 8.0
-            } else {
-                0.0
-            }
-
-            elementResults += FrameElementResult(
-                elementId = el.id,
-                type = el.type,
-                axialKn = axialApprox,
-                maxShearKn = maxShear,
-                maxMomentKnM = maxMoment
-            )
         }
 
         nodalLoads.forEach { load ->
@@ -154,6 +113,86 @@ object FrameMatrixSolver {
             val reducedRhs = DoubleArray(freeDofs.size) { r -> rhs[freeDofs[r]] }
             val solvedFree = solveLinearSystem(reducedK, reducedRhs)
             freeDofs.forEachIndexed { i, dof -> displacements[dof] = solvedFree[i] }
+        }
+
+        // استخراج القوى الداخلية الفعلية من الإزاحات المحلية + FEF
+        val elementResults = elements.map { el ->
+            val startIdx = nodeIndex.getValue(el.startNodeId)
+            val endIdx = nodeIndex.getValue(el.endNodeId)
+
+            val startNode = nodes[startIdx]
+            val endNode = nodes[endIdx]
+
+            val dx = endNode.xM - startNode.xM
+            val dy = endNode.yM - startNode.yM
+            val lengthM = hypot(dx, dy)
+            val cosA = dx / lengthM
+            val sinA = dy / lengthM
+
+            val areaM2 = el.section.width * el.section.depth
+            val inertiaM4 = (el.section.width * el.section.depth * el.section.depth * el.section.depth) / 12.0
+            val youngModulusKnM2 = concreteYoungModulusKnM2(el.section.material.fckOrFc)
+
+            val localK = buildLocalFrameStiffness(
+                e = youngModulusKnM2,
+                a = areaM2,
+                i = inertiaM4,
+                l = lengthM
+            )
+            val transformT = buildTransformationMatrix(cosA, sinA)
+
+            val uGlobal = doubleArrayOf(
+                displacements[startIdx * 3],
+                displacements[startIdx * 3 + 1],
+                displacements[startIdx * 3 + 2],
+                displacements[endIdx * 3],
+                displacements[endIdx * 3 + 1],
+                displacements[endIdx * 3 + 2]
+            )
+            val uLocal = transformVectorFromGlobal(uGlobal, transformT)
+
+            val localFef = if (el.type == FrameElementType.BEAM && abs(el.distributedLoadKnM) > 0.0) {
+                val w = el.distributedLoadKnM
+                val vEnd = w * lengthM / 2.0
+                val mEnd = w * lengthM * lengthM / 12.0
+                doubleArrayOf(0.0, -vEnd, -mEnd, 0.0, -vEnd, mEnd)
+            } else {
+                DoubleArray(6)
+            }
+
+            val fLocal = DoubleArray(6) { r ->
+                var sum = localFef[r]
+                for (c in 0 until 6) sum += localK[r][c] * uLocal[c]
+                sum
+            }
+
+            // fLocal: [N1, V1, M1, N2, V2, M2]
+            val axialKn = max(abs(fLocal[0]), abs(fLocal[3]))
+            val shearFromEnds = max(abs(fLocal[1]), abs(fLocal[4]))
+            val spanShear = if (el.type == FrameElementType.BEAM) {
+                abs(el.distributedLoadKnM) * lengthM / 2.0
+            } else {
+                0.0
+            }
+            val maxShearKn = max(shearFromEnds, spanShear)
+
+            val endMomentMax = max(abs(fLocal[2]), abs(fLocal[5]))
+            val midSpanApprox = if (el.type == FrameElementType.BEAM) {
+                abs(abs(el.distributedLoadKnM) * lengthM * lengthM / 8.0 - 0.5 * (abs(fLocal[2]) + abs(fLocal[5])))
+            } else {
+                0.0
+            }
+            val maxMomentKnM = max(endMomentMax, midSpanApprox)
+
+            FrameElementResult(
+                elementId = el.id,
+                type = el.type,
+                axialKn = axialKn,
+                maxShearKn = maxShearKn,
+                maxMomentKnM = maxMomentKnM,
+                startMomentKnM = fLocal[2],
+                endMomentKnM = fLocal[5]
+            )
         }
 
         // R = K * U + F_eq - F_ext
@@ -252,6 +291,17 @@ object FrameMatrixSolver {
         return DoubleArray(6) { r ->
             var sum = 0.0
             for (c in 0 until 6) sum += t[c][r] * localVec[c]
+            sum
+        }
+    }
+
+    private fun transformVectorFromGlobal(
+        globalVec: DoubleArray,
+        t: Array<DoubleArray>
+    ): DoubleArray {
+        return DoubleArray(6) { r ->
+            var sum = 0.0
+            for (c in 0 until 6) sum += t[r][c] * globalVec[c]
             sum
         }
     }
