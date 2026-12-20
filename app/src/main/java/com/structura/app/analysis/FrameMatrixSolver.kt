@@ -10,6 +10,7 @@ import com.structura.app.model.NodalLoad
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.sqrt
 
 object FrameMatrixSolver {
 
@@ -91,7 +92,11 @@ object FrameMatrixSolver {
                     .sumOf { b ->
                         val bn1 = nodes.firstOrNull { it.id == b.startNodeId }
                         val bn2 = nodes.firstOrNull { it.id == b.endNodeId }
-                        val bLen = if (bn1 != null && bn2 != null) hypot(bn2.xM - bn1.xM, bn2.yM - bn1.yM) else 0.0
+                        val bLen = if (bn1 != null && bn2 != null) {
+                            hypot(bn2.xM - bn1.xM, bn2.yM - bn1.yM)
+                        } else {
+                            0.0
+                        }
                         b.distributedLoadKnM * bLen
                     }
                 val colCount = max(elements.count { it.type == FrameElementType.COLUMN }, 1)
@@ -121,7 +126,6 @@ object FrameMatrixSolver {
             )
         }
 
-        // تجميع الأحمال العقدية الخارجية
         nodalLoads.forEach { load ->
             val idx = nodeIndex[load.nodeId] ?: return@forEach
             globalF[idx * 3] += load.fxKn
@@ -152,7 +156,7 @@ object FrameMatrixSolver {
             freeDofs.forEachIndexed { i, dof -> displacements[dof] = solvedFree[i] }
         }
 
-        // حساب ردود الأفعال عند المساند: R = K * U + F_eq - F_ext
+        // R = K * U + F_eq - F_ext
         val reactions = nodes.mapIndexedNotNull { idx, node ->
             val hasAnyRestraint = node.restraints.ux || node.restraints.uy || node.restraints.rz
             if (!hasAnyRestraint) return@mapIndexedNotNull null
@@ -165,15 +169,11 @@ object FrameMatrixSolver {
             val ku1 = dotRow(globalK[d1], displacements)
             val ku2 = dotRow(globalK[d2], displacements)
 
-            val rx = if (node.restraints.ux) ku0 + equivalentF[d0] - globalF[d0] else 0.0
-            val ry = if (node.restraints.uy) ku1 + equivalentF[d1] - globalF[d1] else 0.0
-            val mz = if (node.restraints.rz) ku2 + equivalentF[d2] - globalF[d2] else 0.0
-
             FrameSupportReaction(
                 nodeId = node.id,
-                rxKn = rx,
-                ryKn = ry,
-                mzKnM = mz
+                rxKn = if (node.restraints.ux) ku0 + equivalentF[d0] - globalF[d0] else 0.0,
+                ryKn = if (node.restraints.uy) ku1 + equivalentF[d1] - globalF[d1] else 0.0,
+                mzKnM = if (node.restraints.rz) ku2 + equivalentF[d2] - globalF[d2] else 0.0
             )
         }
 
@@ -185,8 +185,7 @@ object FrameMatrixSolver {
     }
 
     private fun concreteYoungModulusKnM2(fcMpa: Double): Double {
-        // E_c ≈ 4700 * sqrt(fc) MPa -> تحويل إلى kN/m^2
-        val eMpa = 4700.0 * kotlin.math.sqrt(max(fcMpa, 1.0))
+        val eMpa = 4700.0 * sqrt(max(fcMpa, 1.0))
         return eMpa * 1000.0
     }
 
@@ -210,7 +209,6 @@ object FrameMatrixSolver {
     }
 
     private fun buildTransformationMatrix(cosA: Double, sinA: Double): Array<DoubleArray> {
-        val zero = DoubleArray(3)
         val block = arrayOf(
             doubleArrayOf(cosA, sinA, 0.0),
             doubleArrayOf(-sinA, cosA, 0.0),
@@ -221,7 +219,7 @@ object FrameMatrixSolver {
                 when {
                     r < 3 && c < 3 -> block[r][c]
                     r >= 3 && c >= 3 -> block[r - 3][c - 3]
-                    else -> zero[0]
+                    else -> 0.0
                 }
             }
         }
