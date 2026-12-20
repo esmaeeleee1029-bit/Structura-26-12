@@ -165,7 +165,11 @@ fun FrameResultsDashboard(
                     val kind = if (el.type == FrameElementType.COLUMN) "عمود" else "كمرة"
                     Text(text = "${el.elementId} ($kind)", fontWeight = FontWeight.Bold)
                     Text(
-                        text = "محورية: ${fmt(el.axialKn)} kN | قص: ${fmt(el.maxShearKn)} kN | عزم: ${fmt(el.maxMomentKnM)} kN.m"
+                        text = "محورية: ${fmt(el.axialKn)} kN | قص: ${fmt(el.maxShearKn)} kN | عزم أقصى: ${fmt(el.maxMomentKnM)} kN.m"
+                    )
+                    Text(
+                        text = "عزوم الأطراف: M1 = ${fmt(el.startMomentKnM)} | M2 = ${fmt(el.endMomentKnM)} kN.m",
+                        style = MaterialTheme.typography.bodySmall
                     )
                     HorizontalDivider()
                 }
