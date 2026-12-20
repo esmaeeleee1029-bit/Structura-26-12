@@ -41,7 +41,9 @@ data class FrameElementResult(
     val type: FrameElementType,
     val axialKn: Double,
     val maxShearKn: Double,
-    val maxMomentKnM: Double
+    val maxMomentKnM: Double,
+    val startMomentKnM: Double = 0.0,
+    val endMomentKnM: Double = 0.0
 )
 
 data class FrameSupportReaction(
