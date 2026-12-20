@@ -24,11 +24,13 @@ import com.structura.app.export.BeamCsvExporter
 import com.structura.app.model.BeamNode
 import com.structura.app.model.BeamSegment
 import com.structura.app.model.FrameDesignReport
-import com.structura.app.model.FrameElementType
+import com.structura.app.model.FrameElement
+import com.structura.app.model.FrameNode
 import com.structura.app.model.FrameSection
 import com.structura.app.model.Material
 import com.structura.app.model.NodalLoad
 import com.structura.app.model.SegmentPointLoad
+import com.structura.app.ui.FrameResultsDashboard
 import java.util.Locale
 private enum class BeamSupportPreset(val label: String) {
     SIMPLY_SUPPORTED("بسيط"),
@@ -91,6 +93,8 @@ private fun StructuraBeamScreen() {
     var beamLoadInput by remember { mutableStateOf("15.0") }
     var lateralLoadInput by remember { mutableStateOf("20.0") }
     var frameReport by remember { mutableStateOf<FrameDesignReport?>(null) }
+    var frameNodes by remember { mutableStateOf<List<FrameNode>>(emptyList()) }
+    var frameElements by remember { mutableStateOf<List<FrameElement>>(emptyList()) }
 
     var report by remember {
         mutableStateOf<BeamDesignReport?>(null)
@@ -109,6 +113,8 @@ private fun StructuraBeamScreen() {
     fun clearResults() {
         report = null
         frameReport = null
+        frameNodes = emptyList()
+        frameElements = emptyList()
         errorMessage = null
     }
 
@@ -394,7 +400,7 @@ private fun StructuraBeamScreen() {
                 }
             }
         } else {
-                    Text(
+                                Text(
                 text = "تحليل الإطارات المستوية متعددة الطوابق (أعمدة + كمرات)",
                 style = MaterialTheme.typography.titleMedium
             )
@@ -506,6 +512,9 @@ private fun StructuraBeamScreen() {
                             beamLoadKnM = wBeam
                         )
 
+                        frameNodes = nodes
+                        frameElements = elements
+
                         val topLeftNodeId = "N_${stories}_0"
                         frameReport = FrameMatrixSolver.solve(
                             nodes = nodes,
@@ -516,6 +525,8 @@ private fun StructuraBeamScreen() {
                         errorMessage = null
                     } catch (ex: Exception) {
                         frameReport = null
+                        frameNodes = emptyList()
+                        frameElements = emptyList()
                         errorMessage = ex.message ?: "حدث خطأ أثناء تحليل الإطار."
                     }
                 },
@@ -526,29 +537,14 @@ private fun StructuraBeamScreen() {
 
             frameReport?.let { currentFrame ->
                 HorizontalDivider()
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = currentFrame.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        currentFrame.elements.forEach { el ->
-                            val kind = if (el.type == FrameElementType.COLUMN) "عمود" else "كمرة"
-                            Text(text = "${el.elementId} ($kind)", fontWeight = FontWeight.Bold)
-                            Text(text = "قوة محورية = ${String.format(Locale.US, "%.2f", el.axialKn)} kN")
-                            Text(text = "أقصى قص = ${String.format(Locale.US, "%.2f", el.maxShearKn)} kN")
-                            Text(text = "أقصى عزم = ${String.format(Locale.US, "%.2f", el.maxMomentKnM)} kN.m")
-                            HorizontalDivider()
-                        }
-                    }
-                }
+                FrameResultsDashboard(
+                    frameReport = currentFrame,
+                    nodes = frameNodes,
+                    elements = frameElements
+                )
             }
-        }
-                errorMessage?.let { err ->
+                }
+                        errorMessage?.let { err ->
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer
