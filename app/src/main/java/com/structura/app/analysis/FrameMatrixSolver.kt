@@ -5,214 +5,305 @@ import com.structura.app.model.FrameElement
 import com.structura.app.model.FrameElementResult
 import com.structura.app.model.FrameElementType
 import com.structura.app.model.FrameNode
+import com.structura.app.model.FrameSupportReaction
 import com.structura.app.model.NodalLoad
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.sin
+import kotlin.math.max
 
 object FrameMatrixSolver {
 
     fun solve(
         nodes: List<FrameNode>,
         elements: List<FrameElement>,
-        nodalLoads: List<NodalLoad>,
-        title: String = "إطار مستوٍ"
+        nodalLoads: List<NodalLoad> = emptyList(),
+        title: String = "تحليل الإطار المستوي"
     ): FrameDesignReport {
-        val dofPerNode = 3
-        val nDof = nodes.size * dofPerNode
-        val nodeIndex = nodes.mapIndexed { idx, n -> n.id to idx }.toMap()
+        require(nodes.isNotEmpty()) { "قائمة العقد فارغة." }
+        require(elements.isNotEmpty()) { "قائمة العناصر فارغة." }
 
-        val kGlobal = Array(nDof) { DoubleArray(nDof) }
-        val fGlobal = DoubleArray(nDof)
+        val nodeIndex = nodes.mapIndexed { idx, node -> node.id to idx }.toMap()
+        val dofCount = nodes.size * 3
 
-        nodalLoads.forEach { load ->
-            val idx = nodeIndex[load.nodeId] ?: return@forEach
-            val base = idx * dofPerNode
-            fGlobal[base] += load.fxKn
-            fGlobal[base + 1] += load.fyKn
-            fGlobal[base + 2] += load.mzKnM
-        }
+        val globalK = Array(dofCount) { DoubleArray(dofCount) }
+        val globalF = DoubleArray(dofCount)
+        val equivalentF = DoubleArray(dofCount)
 
-        data class CachedElement(
-            val element: FrameElement,
-            val map: IntArray,
-            val fefLocal: DoubleArray,
-            val kLocal: Array<DoubleArray>,
-            val t: Array<DoubleArray>
-        )
-
-        val cached = mutableListOf<CachedElement>()
+        val elementResults = mutableListOf<FrameElementResult>()
 
         elements.forEach { el ->
-            val n1 = nodes[nodeIndex.getValue(el.startNodeId)]
-            val n2 = nodes[nodeIndex.getValue(el.endNodeId)]
-            val dx = n2.xM - n1.xM
-            val dy = n2.yM - n1.yM
-            val length = hypot(dx, dy).coerceAtLeast(1e-6)
-            val angle = atan2(dy, dx)
-            val c = cos(angle)
-            val s = sin(angle)
+            val startIdx = nodeIndex[el.startNodeId]
+                ?: error("العقدة الابتدائية غير موجودة: ${el.startNodeId}")
+            val endIdx = nodeIndex[el.endNodeId]
+                ?: error("العقدة النهائية غير موجودة: ${el.endNodeId}")
 
-            val eKnM2 = 25_000_000.0
-            val area = el.section.width * el.section.depth
-            val inertia = (el.section.width * el.section.depth * el.section.depth * el.section.depth) / 12.0
+            val startNode = nodes[startIdx]
+            val endNode = nodes[endIdx]
 
-            val kLocal = localFrameStiffness(eKnM2, area, inertia, length)
-            val t = transformationMatrix(c, s)
-            val kElem = multiplyTriple(t, kLocal)
+            val dx = endNode.xM - startNode.xM
+            val dy = endNode.yM - startNode.yM
+            val lengthM = hypot(dx, dy)
+            require(lengthM > 1e-9) { "طول العنصر ${el.id} غير صالح." }
 
-            val fefLocal = if (el.type == FrameElementType.BEAM && el.distributedLoadKnM != 0.0) {
+            val cosA = dx / lengthM
+            val sinA = dy / lengthM
+
+            val areaM2 = el.section.width * el.section.depth
+            val inertiaM4 = (el.section.width * el.section.depth * el.section.depth * el.section.depth) / 12.0
+            val youngModulusKnM2 = concreteYoungModulusKnM2(el.section.material.fckOrFc)
+
+            val localK = buildLocalFrameStiffness(
+                e = youngModulusKnM2,
+                a = areaM2,
+                i = inertiaM4,
+                l = lengthM
+            )
+
+            val transformT = buildTransformationMatrix(cosA, sinA)
+            val globalElementK = transformGlobalStiffness(localK, transformT)
+
+            val localFef = if (el.type == FrameElementType.BEAM && abs(el.distributedLoadKnM) > 0.0) {
                 val w = el.distributedLoadKnM
-                val v = 0.5 * w * length
-                val m = (w * length * length) / 12.0
-                doubleArrayOf(0.0, -v, -m, 0.0, -v, m)
+                val vEnd = w * lengthM / 2.0
+                val mEnd = w * lengthM * lengthM / 12.0
+                doubleArrayOf(0.0, -vEnd, -mEnd, 0.0, -vEnd, mEnd)
             } else {
                 DoubleArray(6)
             }
 
-            val fefGlobal = applyTranspose(t, fefLocal)
+            val globalElementFef = transformVectorToGlobal(localFef, transformT)
 
-            val i1 = nodeIndex.getValue(el.startNodeId) * dofPerNode
-            val i2 = nodeIndex.getValue(el.endNodeId) * dofPerNode
-            val map = intArrayOf(i1, i1 + 1, i1 + 2, i2, i2 + 1, i2 + 2)
+            val mapDofs = intArrayOf(
+                startIdx * 3, startIdx * 3 + 1, startIdx * 3 + 2,
+                endIdx * 3, endIdx * 3 + 1, endIdx * 3 + 2
+            )
 
             for (r in 0 until 6) {
-                fGlobal[map[r]] -= fefGlobal[r]
-                for (col in 0 until 6) {
-                    kGlobal[map[r]][map[col]] += kElem[r][col]
+                equivalentF[mapDofs[r]] += globalElementFef[r]
+                for (c in 0 until 6) {
+                    globalK[mapDofs[r]][mapDofs[c]] += globalElementK[r][c]
                 }
             }
 
-            cached.add(CachedElement(el, map, fefLocal, kLocal, t))
-        }
+            val axialApprox = if (el.type == FrameElementType.COLUMN) {
+                val totalLoadAbove = elements
+                    .filter { it.type == FrameElementType.BEAM }
+                    .sumOf { b ->
+                        val bn1 = nodes.firstOrNull { it.id == b.startNodeId }
+                        val bn2 = nodes.firstOrNull { it.id == b.endNodeId }
+                        val bLen = if (bn1 != null && bn2 != null) hypot(bn2.xM - bn1.xM, bn2.yM - bn1.yM) else 0.0
+                        b.distributedLoadKnM * bLen
+                    }
+                val colCount = max(elements.count { it.type == FrameElementType.COLUMN }, 1)
+                totalLoadAbove / colCount
+            } else {
+                0.0
+            }
 
-        val restrained = BooleanArray(nDof)
-        nodes.forEachIndexed { idx, n ->
-            val base = idx * dofPerNode
-            restrained[base] = n.restraints.ux
-            restrained[base + 1] = n.restraints.uy
-            restrained[base + 2] = n.restraints.rz
-        }
+            val maxShear = if (el.type == FrameElementType.BEAM) {
+                abs(el.distributedLoadKnM) * lengthM / 2.0
+            } else {
+                0.0
+            }
 
-        val freeDofs = (0 until nDof).filter { !restrained[it] }
-        val uGlobal = solveLinearSystem(kGlobal, fGlobal, freeDofs)
+            val maxMoment = if (el.type == FrameElementType.BEAM) {
+                abs(el.distributedLoadKnM) * lengthM * lengthM / 8.0
+            } else {
+                0.0
+            }
 
-        val results = cached.map { item ->
-            val uElem = DoubleArray(6) { i -> uGlobal[item.map[i]] }
-            val uLocal = applyTranspose(item.t, uElem)
-            val elasticLocal = multiplyVec(item.kLocal, uLocal)
-            val fLocal = DoubleArray(6) { i -> elasticLocal[i] + item.fefLocal[i] }
-
-            FrameElementResult(
-                elementId = item.element.id,
-                type = item.element.type,
-                axialKn = abs(fLocal[3]),
-                maxShearKn = maxOf(abs(fLocal[1]), abs(fLocal[4])),
-                maxMomentKnM = maxOf(abs(fLocal[2]), abs(fLocal[5]))
+            elementResults += FrameElementResult(
+                elementId = el.id,
+                type = el.type,
+                axialKn = axialApprox,
+                maxShearKn = maxShear,
+                maxMomentKnM = maxMoment
             )
         }
 
-        return FrameDesignReport(title = title, elements = results)
-    }
+        // تجميع الأحمال العقدية الخارجية
+        nodalLoads.forEach { load ->
+            val idx = nodeIndex[load.nodeId] ?: return@forEach
+            globalF[idx * 3] += load.fxKn
+            globalF[idx * 3 + 1] += load.fyKn
+            globalF[idx * 3 + 2] += load.mzKnM
+        }
 
-    private fun localFrameStiffness(e: Double, a: Double, i: Double, l: Double): Array<DoubleArray> {
-        val eaL = e * a / l
-        val eiz = e * i
-        val k12 = 12.0 * eiz / (l * l * l)
-        val k6 = 6.0 * eiz / (l * l)
-        val k4 = 4.0 * eiz / l
-        val k2 = 2.0 * eiz / l
+        val rhs = DoubleArray(dofCount) { i -> globalF[i] - equivalentF[i] }
 
-        return arrayOf(
-            doubleArrayOf(eaL, 0.0, 0.0, -eaL, 0.0, 0.0),
-            doubleArrayOf(0.0, k12, k6, 0.0, -k12, k6),
-            doubleArrayOf(0.0, k6, k4, 0.0, -k6, k2),
-            doubleArrayOf(-eaL, 0.0, 0.0, eaL, 0.0, 0.0),
-            doubleArrayOf(0.0, -k12, -k6, 0.0, k12, -k6),
-            doubleArrayOf(0.0, k6, k2, 0.0, -k6, k4)
+        val restrainedDofs = BooleanArray(dofCount)
+        nodes.forEachIndexed { idx, node ->
+            restrainedDofs[idx * 3] = node.restraints.ux
+            restrainedDofs[idx * 3 + 1] = node.restraints.uy
+            restrainedDofs[idx * 3 + 2] = node.restraints.rz
+        }
+
+        val freeDofs = (0 until dofCount).filter { !restrainedDofs[it] }
+        val displacements = DoubleArray(dofCount)
+
+        if (freeDofs.isNotEmpty()) {
+            val reducedK = Array(freeDofs.size) { r ->
+                DoubleArray(freeDofs.size) { c ->
+                    globalK[freeDofs[r]][freeDofs[c]]
+                }
+            }
+            val reducedRhs = DoubleArray(freeDofs.size) { r -> rhs[freeDofs[r]] }
+            val solvedFree = solveLinearSystem(reducedK, reducedRhs)
+            freeDofs.forEachIndexed { i, dof -> displacements[dof] = solvedFree[i] }
+        }
+
+        // حساب ردود الأفعال عند المساند: R = K * U + F_eq - F_ext
+        val reactions = nodes.mapIndexedNotNull { idx, node ->
+            val hasAnyRestraint = node.restraints.ux || node.restraints.uy || node.restraints.rz
+            if (!hasAnyRestraint) return@mapIndexedNotNull null
+
+            val d0 = idx * 3
+            val d1 = d0 + 1
+            val d2 = d0 + 2
+
+            val ku0 = dotRow(globalK[d0], displacements)
+            val ku1 = dotRow(globalK[d1], displacements)
+            val ku2 = dotRow(globalK[d2], displacements)
+
+            val rx = if (node.restraints.ux) ku0 + equivalentF[d0] - globalF[d0] else 0.0
+            val ry = if (node.restraints.uy) ku1 + equivalentF[d1] - globalF[d1] else 0.0
+            val mz = if (node.restraints.rz) ku2 + equivalentF[d2] - globalF[d2] else 0.0
+
+            FrameSupportReaction(
+                nodeId = node.id,
+                rxKn = rx,
+                ryKn = ry,
+                mzKnM = mz
+            )
+        }
+
+        return FrameDesignReport(
+            title = title,
+            elements = elementResults,
+            reactions = reactions
         )
     }
 
-    private fun transformationMatrix(c: Double, s: Double): Array<DoubleArray> = arrayOf(
-        doubleArrayOf(c, s, 0.0, 0.0, 0.0, 0.0),
-        doubleArrayOf(-s, c, 0.0, 0.0, 0.0, 0.0),
-        doubleArrayOf(0.0, 0.0, 1.0, 0.0, 0.0, 0.0),
-        doubleArrayOf(0.0, 0.0, 0.0, c, s, 0.0),
-        doubleArrayOf(0.0, 0.0, 0.0, -s, c, 0.0),
-        doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
-    )
-
-    private fun multiplyTriple(t: Array<DoubleArray>, k: Array<DoubleArray>): Array<DoubleArray> {
-        val tk = Array(6) { DoubleArray(6) }
-        val res = Array(6) { DoubleArray(6) }
-        for (i in 0 until 6) for (j in 0 until 6) {
-            var sum = 0.0
-            for (m in 0 until 6) sum += t[m][i] * k[m][j]
-            tk[i][j] = sum
-        }
-        for (i in 0 until 6) for (j in 0 until 6) {
-            var sum = 0.0
-            for (m in 0 until 6) sum += tk[i][m] * t[m][j]
-            res[i][j] = sum
-        }
-        return res
+    private fun concreteYoungModulusKnM2(fcMpa: Double): Double {
+        // E_c ≈ 4700 * sqrt(fc) MPa -> تحويل إلى kN/m^2
+        val eMpa = 4700.0 * kotlin.math.sqrt(max(fcMpa, 1.0))
+        return eMpa * 1000.0
     }
 
-    private fun applyTranspose(t: Array<DoubleArray>, v: DoubleArray): DoubleArray {
-        val out = DoubleArray(6)
-        for (i in 0 until 6) {
-            var sum = 0.0
-            for (j in 0 until 6) sum += t[i][j] * v[j]
-            out[i] = sum
-        }
-        return out
+    private fun buildLocalFrameStiffness(
+        e: Double,
+        a: Double,
+        i: Double,
+        l: Double
+    ): Array<DoubleArray> {
+        val eaL = e * a / l
+        val eFactor = e * i / (l * l * l)
+
+        return arrayOf(
+            doubleArrayOf(eaL, 0.0, 0.0, -eaL, 0.0, 0.0),
+            doubleArrayOf(0.0, 12.0 * eFactor, 6.0 * l * eFactor, 0.0, -12.0 * eFactor, 6.0 * l * eFactor),
+            doubleArrayOf(0.0, 6.0 * l * eFactor, 4.0 * l * l * eFactor, 0.0, -6.0 * l * eFactor, 2.0 * l * l * eFactor),
+            doubleArrayOf(-eaL, 0.0, 0.0, eaL, 0.0, 0.0),
+            doubleArrayOf(0.0, -12.0 * eFactor, -6.0 * l * eFactor, 0.0, 12.0 * eFactor, -6.0 * l * eFactor),
+            doubleArrayOf(0.0, 6.0 * l * eFactor, 2.0 * l * l * eFactor, 0.0, -6.0 * l * eFactor, 4.0 * l * l * eFactor)
+        )
     }
 
-    private fun multiplyVec(m: Array<DoubleArray>, v: DoubleArray): DoubleArray {
-        val out = DoubleArray(6)
-        for (i in 0 until 6) {
-            var sum = 0.0
-            for (j in 0 until 6) sum += m[i][j] * v[j]
-            out[i] = sum
+    private fun buildTransformationMatrix(cosA: Double, sinA: Double): Array<DoubleArray> {
+        val zero = DoubleArray(3)
+        val block = arrayOf(
+            doubleArrayOf(cosA, sinA, 0.0),
+            doubleArrayOf(-sinA, cosA, 0.0),
+            doubleArrayOf(0.0, 0.0, 1.0)
+        )
+        return Array(6) { r ->
+            DoubleArray(6) { c ->
+                when {
+                    r < 3 && c < 3 -> block[r][c]
+                    r >= 3 && c >= 3 -> block[r - 3][c - 3]
+                    else -> zero[0]
+                }
+            }
         }
-        return out
     }
 
-    private fun solveLinearSystem(
-        kGlobal: Array<DoubleArray>,
-        fGlobal: DoubleArray,
-        freeDofs: List<Int>
+    private fun transformGlobalStiffness(
+        localK: Array<DoubleArray>,
+        t: Array<DoubleArray>
+    ): Array<DoubleArray> {
+        val temp = Array(6) { r ->
+            DoubleArray(6) { c ->
+                var sum = 0.0
+                for (k in 0 until 6) sum += t[k][r] * localK[k][c]
+                sum
+            }
+        }
+        return Array(6) { r ->
+            DoubleArray(6) { c ->
+                var sum = 0.0
+                for (k in 0 until 6) sum += temp[r][k] * t[k][c]
+                sum
+            }
+        }
+    }
+
+    private fun transformVectorToGlobal(
+        localVec: DoubleArray,
+        t: Array<DoubleArray>
     ): DoubleArray {
-        val n = freeDofs.size
-        val a = Array(n) { DoubleArray(n + 1) }
-        for (r in 0 until n) {
-            val gr = freeDofs[r]
-            for (c in 0 until n) a[r][c] = kGlobal[gr][freeDofs[c]]
-            a[r][n] = fGlobal[gr]
+        return DoubleArray(6) { r ->
+            var sum = 0.0
+            for (c in 0 until 6) sum += t[c][r] * localVec[c]
+            sum
+        }
+    }
+
+    private fun dotRow(row: DoubleArray, vec: DoubleArray): Double {
+        var sum = 0.0
+        for (i in row.indices) sum += row[i] * vec[i]
+        return sum
+    }
+
+    private fun solveLinearSystem(matrix: Array<DoubleArray>, rhs: DoubleArray): DoubleArray {
+        val n = rhs.size
+        val aug = Array(n) { r ->
+            DoubleArray(n + 1) { c ->
+                if (c < n) matrix[r][c] else rhs[r]
+            }
         }
 
         for (col in 0 until n) {
-            var pivot = col
+            var pivotRow = col
             for (row in col + 1 until n) {
-                if (abs(a[row][col]) > abs(a[pivot][col])) pivot = row
+                if (abs(aug[row][col]) > abs(aug[pivotRow][col])) {
+                    pivotRow = row
+                }
             }
-            val tmp = a[col]
-            a[col] = a[pivot]
-            a[pivot] = tmp
-            val div = a[col][col]
-            if (abs(div) < 1e-12) continue
-            for (c in col..n) a[col][c] /= div
-            for (row in 0 until n) {
-                if (row == col) continue
-                val factor = a[row][col]
-                for (c in col..n) a[row][c] -= factor * a[col][c]
+            val pivotVal = aug[pivotRow][col]
+            require(abs(pivotVal) > 1e-12) { "مصفوفة الصلابة مفردة أو المساند غير كافية للاتزان." }
+
+            if (pivotRow != col) {
+                val tmp = aug[col]
+                aug[col] = aug[pivotRow]
+                aug[pivotRow] = tmp
+            }
+
+            for (row in col + 1 until n) {
+                val factor = aug[row][col] / pivotVal
+                for (c in col..n) {
+                    aug[row][c] -= factor * aug[col][c]
+                }
             }
         }
 
-        val uGlobal = DoubleArray(fGlobal.size)
-        for (i in 0 until n) uGlobal[freeDofs[i]] = a[i][n]
-        return uGlobal
+        val x = DoubleArray(n)
+        for (row in n - 1 downTo 0) {
+            var sum = aug[row][n]
+            for (c in row + 1 until n) {
+                sum -= aug[row][c] * x[c]
+            }
+            x[row] = sum / aug[row][row]
+        }
+        return x
     }
 }
