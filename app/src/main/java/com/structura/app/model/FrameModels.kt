@@ -23,7 +23,8 @@ data class FrameElement(
     val type: FrameElementType,
     val startNodeId: String,
     val endNodeId: String,
-    val section: FrameSection
+    val section: FrameSection,
+    val distributedLoadKnM: Double = 0.0
 )
 
 data class NodalLoad(
