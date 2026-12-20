@@ -30,7 +30,6 @@ import com.structura.app.model.Material
 import com.structura.app.model.NodalLoad
 import com.structura.app.model.SegmentPointLoad
 import java.util.Locale
-
 private enum class BeamSupportPreset(val label: String) {
     SIMPLY_SUPPORTED("بسيط"),
     CANTILEVER("كابولي"),
@@ -57,7 +56,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StructuraBeamScreen() {
@@ -85,9 +83,12 @@ private fun StructuraBeamScreen() {
     var fcInput by remember { mutableStateOf("30") }
     var fyInput by remember { mutableStateOf("420") }
 
-    // مدخلات الإطار المستوي (بوابة واحدة)
+    // مدخلات الإطارات متعددة الطوابق والأحمال الموزعة المكافئة
+    var storiesInput by remember { mutableStateOf("2") }
+    var baysInput by remember { mutableStateOf("1") }
     var bayWidthInput by remember { mutableStateOf("6.0") }
     var columnHeightInput by remember { mutableStateOf("3.5") }
+    var beamLoadInput by remember { mutableStateOf("15.0") }
     var lateralLoadInput by remember { mutableStateOf("20.0") }
     var frameReport by remember { mutableStateOf<FrameDesignReport?>(null) }
 
@@ -145,8 +146,7 @@ private fun StructuraBeamScreen() {
         }
 
         HorizontalDivider()
-
-        if (analysisMode == "BEAMS") {
+                if (analysisMode == "BEAMS") {
             Text(
                 text = "تحليل وتصميم الكمرات الخرسانية",
                 style = MaterialTheme.typography.titleMedium
@@ -351,8 +351,7 @@ private fun StructuraBeamScreen() {
             ) {
                 Text("تحليل وتصميم الكمرة")
             }
-
-            report?.let { currentReport ->
+                        report?.let { currentReport ->
                 HorizontalDivider()
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -395,9 +394,21 @@ private fun StructuraBeamScreen() {
                 }
             }
         } else {
-            Text(
-                text = "تحليل الإطارات المستوية (أعمدة + كمرات)",
+                    Text(
+                text = "تحليل الإطارات المستوية متعددة الطوابق (أعمدة + كمرات)",
                 style = MaterialTheme.typography.titleMedium
+            )
+
+            NumberInput(
+                label = "عدد الطوابق",
+                value = storiesInput,
+                onValueChange = { storiesInput = it; clearResults() }
+            )
+
+            NumberInput(
+                label = "عدد الباكيات",
+                value = baysInput,
+                onValueChange = { baysInput = it; clearResults() }
             )
 
             NumberInput(
@@ -407,13 +418,19 @@ private fun StructuraBeamScreen() {
             )
 
             NumberInput(
-                label = "ارتفاع العمود (m)",
+                label = "ارتفاع الطابق (m)",
                 value = columnHeightInput,
                 onValueChange = { columnHeightInput = it; clearResults() }
             )
 
             NumberInput(
-                label = "حمل جانبي عند العقدة N2 Fx (kN)",
+                label = "حمل موزع على الكمرات w (kN/m)",
+                value = beamLoadInput,
+                onValueChange = { beamLoadInput = it; clearResults() }
+            )
+
+            NumberInput(
+                label = "حمل جانبي عند العقدة العلوية اليسرى Fx (kN)",
                 value = lateralLoadInput,
                 onValueChange = { lateralLoadInput = it; clearResults() }
             )
@@ -445,10 +462,16 @@ private fun StructuraBeamScreen() {
             Button(
                 onClick = {
                     try {
+                        val stories = storiesInput.toIntOrNull()?.takeIf { it > 0 }
+                            ?: error("أدخل عدد الطوابق بصورة صحيحة.")
+                        val bays = baysInput.toIntOrNull()?.takeIf { it > 0 }
+                            ?: error("أدخل عدد الباكيات بصورة صحيحة.")
                         val bayW = bayWidthInput.toDoubleOrNull()?.takeIf { it > 0.0 }
                             ?: error("أدخل عرض الباكية بصورة صحيحة.")
                         val colH = columnHeightInput.toDoubleOrNull()?.takeIf { it > 0.0 }
-                            ?: error("أدخل ارتفاع العمود بصورة صحيحة.")
+                            ?: error("أدخل ارتفاع الطابق بصورة صحيحة.")
+                        val wBeam = beamLoadInput.toDoubleOrNull()
+                            ?: error("أدخل الحمل الموزع على الكمرات بصورة صحيحة.")
                         val fx = lateralLoadInput.toDoubleOrNull()
                             ?: error("أدخل الحمل الجانبي بصورة صحيحة.")
                         val widthM = (widthCmInput.toDoubleOrNull()?.takeIf { it > 0.0 }
@@ -473,18 +496,22 @@ private fun StructuraBeamScreen() {
                             material = material
                         )
 
-                        val (nodes, elements) = FramePresetFactory.singleBayPortal(
+                        val (nodes, elements) = FramePresetFactory.multiStoryFrame(
+                            stories = stories,
+                            bays = bays,
                             bayWidthM = bayW,
-                            columnHeightM = colH,
+                            storyHeightM = colH,
                             columnSection = section,
-                            beamSection = section
+                            beamSection = section,
+                            beamLoadKnM = wBeam
                         )
 
+                        val topLeftNodeId = "N_${stories}_0"
                         frameReport = FrameMatrixSolver.solve(
                             nodes = nodes,
                             elements = elements,
-                            nodalLoads = listOf(NodalLoad(nodeId = "N2", fxKn = fx)),
-                            title = "إطار بوابة أحادية"
+                            nodalLoads = listOf(NodalLoad(nodeId = topLeftNodeId, fxKn = fx)),
+                            title = "إطار $stories طابق × $bays باكيات"
                         )
                         errorMessage = null
                     } catch (ex: Exception) {
@@ -498,7 +525,7 @@ private fun StructuraBeamScreen() {
             }
 
             frameReport?.let { currentFrame ->
-                                HorizontalDivider()
+                HorizontalDivider()
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(12.dp),
@@ -521,8 +548,7 @@ private fun StructuraBeamScreen() {
                 }
             }
         }
-
-        errorMessage?.let { err ->
+                errorMessage?.let { err ->
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer
