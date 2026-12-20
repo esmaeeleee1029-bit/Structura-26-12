@@ -130,6 +130,27 @@ fun FrameResultsDashboard(
             }
         }
 
+        if (frameReport.reactions.isNotEmpty()) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "ردود الأفعال عند المساند (${frameReport.reactions.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    frameReport.reactions.forEach { r ->
+                        Text(
+                            text = "${r.nodeId}: Rx = ${fmt(r.rxKn)} kN | Ry = ${fmt(r.ryKn)} kN | Mz = ${fmt(r.mzKnM)} kN.m"
+                        )
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(12.dp),
