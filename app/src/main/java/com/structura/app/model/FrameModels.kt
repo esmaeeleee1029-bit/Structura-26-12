@@ -11,18 +11,13 @@ data class NodeRestraints(
     val rz: Boolean = false
 )
 
+typealias FrameRestraints = NodeRestraints
+
 data class FrameNode(
     val id: String,
     val xM: Double,
     val yM: Double,
     val restraints: NodeRestraints = NodeRestraints()
-)
-
-data class FrameSection(
-    val name: String,
-    val width: Double,
-    val depth: Double,
-    val material: Material
 )
 
 data class FrameElement(
