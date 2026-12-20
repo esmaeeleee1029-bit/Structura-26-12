@@ -47,6 +47,15 @@ object FrameCsvExporter {
         }
         sb.appendLine()
 
+        sb.appendLine("Support Reactions")
+        sb.appendLine("NodeId,Rx_kN,Ry_kN,Mz_kN_m")
+        report.reactions.forEach { r ->
+            sb.appendLine(
+                "${escapeCsv(r.nodeId)},${fmt(r.rxKn)},${fmt(r.ryKn)},${fmt(r.mzKnM)}"
+            )
+        }
+        sb.appendLine()
+
         sb.appendLine("Elements Results")
         sb.appendLine("ElementId,Type,StartNode,EndNode,DistributedLoad_kN_m,Axial_kN,MaxShear_kN,MaxMoment_kN_m")
         report.elements.forEach { res ->
