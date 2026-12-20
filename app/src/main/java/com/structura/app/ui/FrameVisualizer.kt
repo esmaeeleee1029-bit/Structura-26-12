@@ -11,8 +11,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.structura.app.export.FrameCsvExporter
 import com.structura.app.model.FrameDesignReport
 import com.structura.app.model.FrameElement
 import com.structura.app.model.FrameElementType
@@ -25,8 +27,11 @@ fun FrameResultsDashboard(
     frameReport: FrameDesignReport,
     nodes: List<FrameNode>,
     elements: List<FrameElement>,
+    onExportCsv: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
     val columns = frameReport.elements.filter { it.type == FrameElementType.COLUMN }
     val beams = frameReport.elements.filter { it.type == FrameElementType.BEAM }
 
@@ -55,6 +60,24 @@ fun FrameResultsDashboard(
                 Text(
                     text = "الكمرات (${beams.size}): أقصى قص ${fmt(maxBeamShear)} kN | أقصى عزم ${fmt(maxBeamMoment)} kN.m"
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                    onClick = {
+                        if (onExportCsv != null) {
+                            onExportCsv()
+                        } else {
+                            FrameCsvExporter.exportAndShare(
+                                context = context,
+                                report = frameReport,
+                                nodes = nodes,
+                                elements = elements
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("تصدير نتائج الإطار CSV")
+                }
             }
         }
 
@@ -129,6 +152,7 @@ fun FrameResultsDashboard(
         }
     }
 }
+
 @Composable
 private fun FrameSchematicCanvas(
     nodes: List<FrameNode>,
