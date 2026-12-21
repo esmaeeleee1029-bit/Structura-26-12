@@ -14,15 +14,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.structura.app.analysis.FrameMatrixSolver
 import com.structura.app.analysis.FramePresetFactory
+import com.structura.app.analysis.LoadCombinationEngine
+import com.structura.app.analysis.MultiComboAnalysisResult
 import com.structura.app.export.FrameCsvExporter
+import com.structura.app.export.FrameProjectStorage
+import com.structura.app.model.BuildingGridConfig
 import com.structura.app.model.FrameDesignReport
 import com.structura.app.model.FrameElement
 import com.structura.app.model.FrameNode
+import com.structura.app.model.FrameProjectSnapshot
 import com.structura.app.model.FrameSection
 import com.structura.app.model.Material
 import com.structura.app.model.NodalLoad
 import com.structura.app.model.NodeRestraints
+import com.structura.app.model.ViewMode
+import com.structura.app.ui.BuildingGridViewport
 import com.structura.app.ui.FrameResultsDashboard
+import java.util.Locale
 import kotlin.math.abs
 private enum class FrameSupportType(val label: String) {
     FIXED("مثبت (Fixed)"),
@@ -63,14 +71,19 @@ fun StructuraFrameScreen() {
     var lateralLoadText by remember { mutableStateOf("20.0") }
 
     var frameSupportType by remember { mutableStateOf(FrameSupportType.FIXED) }
+    var viewMode by remember { mutableStateOf(ViewMode.ELEVATION) }
 
     var frameNodes by remember { mutableStateOf<List<FrameNode>>(emptyList()) }
     var frameElements by remember { mutableStateOf<List<FrameElement>>(emptyList()) }
     var frameReport by remember { mutableStateOf<FrameDesignReport?>(null) }
+    var multiResult by remember { mutableStateOf<MultiComboAnalysisResult?>(null) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     fun clearResults() {
         frameReport = null
+        multiResult = null
+        statusMessage = null
         errorMessage = null
     }
         Column(
@@ -239,9 +252,9 @@ fun StructuraFrameScreen() {
 
                     val (rawNodes, elements) = FramePresetFactory.multiStoryFrame(
                         stories = stories,
-                        bays = bays,
                         bayWidthM = bayWidthM,
                         storyHeightM = storyHeightM,
+                        bays = bays,
                         columnSection = colSection,
                         beamSection = beamSection,
                         beamLoadKnM = distributedLoad
@@ -261,12 +274,30 @@ fun StructuraFrameScreen() {
                     frameElements = elements
 
                     val topLeftNodeId = "N_${stories}_0"
+                    val title = "إطار $stories طابق × $bays باكيات"
                     frameReport = FrameMatrixSolver.solve(
                         nodes = configuredNodes,
                         elements = elements,
                         nodalLoads = listOf(NodalLoad(nodeId = topLeftNodeId, fxKn = fx)),
-                        title = "إطار $stories طابق × $bays باكيات"
+                        title = title
                     )
+
+                    val gridX = (0..bays).map { "X${it + 1}" }
+                    val elevations = (0..stories).map { it * storyHeightM }
+                    val cases = LoadCombinationEngine.defaultCases(
+                        distributedLoadKnM = distributedLoad,
+                        topLateralFxKn = fx
+                    )
+                    val combos = LoadCombinationEngine.defaultCombinations()
+                    multiResult = LoadCombinationEngine.solveAll(
+                        nodes = configuredNodes,
+                        baseElements = elements,
+                        topLeftNodeId = topLeftNodeId,
+                        cases = cases,
+                        combinations = combos,
+                        title = title
+                    )
+                    statusMessage = "Grid: ${gridX.first()}..${gridX.last()} | Elev: ${elevations.last()}m"
                     errorMessage = null
                 } catch (ex: Exception) {
                     errorMessage = ex.message ?: "حدث خطأ أثناء التحليل."
@@ -275,7 +306,13 @@ fun StructuraFrameScreen() {
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("تحليل الإطار")
+                }
+                        statusMessage?.let { msg ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Text(text = msg, modifier = Modifier.padding(12.dp))
+            }
         }
+
         errorMessage?.let { msg ->
             Card(
                 colors = CardDefaults.cardColors(
@@ -291,7 +328,76 @@ fun StructuraFrameScreen() {
             }
         }
 
-        frameReport?.let { report ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = viewMode == ViewMode.ELEVATION,
+                onClick = { viewMode = ViewMode.ELEVATION },
+                label = { Text("Elevation") }
+            )
+            FilterChip(
+                selected = viewMode == ViewMode.PLAN,
+                onClick = { viewMode = ViewMode.PLAN },
+                label = { Text("Plan") }
+            )
+            Button(
+                onClick = {
+                    val cases = LoadCombinationEngine.defaultCases(
+                        distributedLoadKnM = distributedLoadText.toDoubleOrNull() ?: 18.0,
+                        topLateralFxKn = lateralLoadText.toDoubleOrNull() ?: 20.0
+                    )
+                    val snapshot = FrameProjectSnapshot(
+                        title = frameReport?.title ?: "Structura_Frame",
+                        stories = storiesText.toIntOrNull() ?: 2,
+                        bays = baysText.toIntOrNull() ?: 2,
+                        storyHeightM = storyHeightText.toDoubleOrNull() ?: 3.2,
+                        bayWidthM = bayWidthText.toDoubleOrNull() ?: 4.5,
+                        nodes = frameNodes,
+                        elements = frameElements,
+                        loadCases = cases,
+                        combinations = LoadCombinationEngine.defaultCombinations()
+                    )
+                    val file = FrameProjectStorage.saveJson(context, snapshot)
+                    statusMessage = "تم حفظ المشروع: ${file.name}"
+                }
+            ) {
+                Text("حفظ JSON")
+            }
+        }
+                if (frameNodes.isNotEmpty()) {
+            val storiesInt = storiesText.toIntOrNull()?.coerceAtLeast(1) ?: 2
+            val baysInt = baysText.toIntOrNull()?.coerceAtLeast(1) ?: 2
+            val hStory = storyHeightText.toDoubleOrNull() ?: 3.2
+            BuildingGridViewport(
+                viewMode = viewMode,
+                grid = BuildingGridConfig(
+                    gridXLabels = (0..baysInt).map { "X${it + 1}" },
+                    gridYLabels = (0..storiesInt).map { "Y${it + 1}" },
+                    storyElevationsM = (0..storiesInt).map { it * hStory }
+                ),
+                nodes = frameNodes,
+                elements = frameElements
+            )
+        }
+
+        multiResult?.let { env ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Envelope Summary (Combos: ${env.comboReports.size})",
+                        fontWeight = FontWeight.Bold
+                    )
+                    env.envelopeElements.take(6).forEach { e ->
+                        Text(
+                            text = "${e.elementId}: M=${String.format(Locale.US, "%.2f", e.envMomentKnM)} kN.m (${e.governingCombo})"
+                        )
+                    }
+                }
+            }
+        }
+                frameReport?.let { report ->
             FrameResultsDashboard(
                 frameReport = report,
                 nodes = frameNodes,
