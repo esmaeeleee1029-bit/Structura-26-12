@@ -257,7 +257,7 @@ fun StructuraFrameScreen() {
         ) {
             Text("تحليل الإطار")
                 }
-                   errorMessage?.let { msg ->
+                        errorMessage?.let { msg ->
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer
