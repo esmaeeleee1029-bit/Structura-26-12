@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -15,10 +16,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.structura.app.export.FrameCsvExporter
+import com.structura.app.model.BuildingGridConfig
 import com.structura.app.model.FrameDesignReport
 import com.structura.app.model.FrameElement
 import com.structura.app.model.FrameElementType
 import com.structura.app.model.FrameNode
+import com.structura.app.model.ViewMode
 import java.util.Locale
 import kotlin.math.max
 
@@ -279,6 +282,86 @@ private fun FrameSchematicCanvas(
                 radius = 7f,
                 center = p
             )
+        }
+    }
+}
+
+@Composable
+fun BuildingGridViewport(
+    viewMode: ViewMode,
+    grid: BuildingGridConfig,
+    nodes: List<FrameNode>,
+    elements: List<FrameElement>,
+    modifier: Modifier = Modifier
+) {
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (viewMode == ViewMode.ELEVATION) {
+                    "Elevation View - محاور X (${grid.gridXLabels.joinToString(", ")})"
+                } else {
+                    "Plan View - مناسيب الطوابق (${grid.storyElevationsM.joinToString("m, ")}m)"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+            ) {
+                val pad = 32f
+                val gridColor = Color(0xFFB0BEC5)
+                val accentColor = if (viewMode == ViewMode.ELEVATION) {
+                    Color(0xFF1565C0)
+                } else {
+                    Color(0xFF2E7D32)
+                }
+
+                val cols = max(grid.gridXLabels.size, 2)
+                val rows = max(grid.storyElevationsM.size, 2)
+                val w = max(size.width - pad * 2, 1f)
+                val h = max(size.height - pad * 2, 1f)
+
+                for (c in 0 until cols) {
+                    val x = pad + (w * c / (cols - 1))
+                    drawLine(gridColor, Offset(x, pad), Offset(x, size.height - pad), strokeWidth = 2f)
+                }
+                for (r in 0 until rows) {
+                    val y = pad + (h * r / (rows - 1))
+                    drawLine(gridColor, Offset(pad, y), Offset(size.width - pad, y), strokeWidth = 2f)
+                }
+
+                if (viewMode == ViewMode.ELEVATION && nodes.isNotEmpty()) {
+                    val maxX = max(nodes.maxOf { it.xM }, 1.0)
+                    val maxY = max(nodes.maxOf { it.yM }, 1.0)
+                    val map = nodes.associateBy { it.id }
+                    elements.forEach { el ->
+                        val n1 = map[el.startNodeId] ?: return@forEach
+                        val n2 = map[el.endNodeId] ?: return@forEach
+                        val p1 = Offset(
+                            pad + (n1.xM / maxX * w).toFloat(),
+                            size.height - pad - (n1.yM / maxY * h).toFloat()
+                        )
+                        val p2 = Offset(
+                            pad + (n2.xM / maxX * w).toFloat(),
+                            size.height - pad - (n2.yM / maxY * h).toFloat()
+                        )
+                        drawLine(accentColor, p1, p2, strokeWidth = 6f)
+                    }
+                } else if (viewMode == ViewMode.PLAN) {
+                    drawRect(
+                        color = accentColor,
+                        topLeft = Offset(pad, pad),
+                        size = Size(w, h),
+                        style = Stroke(width = 5f)
+                    )
+                }
+            }
         }
     }
 }
