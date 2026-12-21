@@ -17,7 +17,6 @@ import com.structura.app.analysis.FramePresetFactory
 import com.structura.app.export.FrameCsvExporter
 import com.structura.app.model.FrameDesignReport
 import com.structura.app.model.FrameElement
-import com.structura.app.model.FrameElementType
 import com.structura.app.model.FrameNode
 import com.structura.app.model.FrameSection
 import com.structura.app.model.NodalLoad
@@ -192,7 +191,7 @@ fun StructuraFrameScreen() {
             }
         }
                 Button(
-            onClick = {BeamModels.kt
+            onClick = {
                 try {
                     val stories = storiesText.toIntOrNull()?.coerceAtLeast(1)
                         ?: error("أدخل عدد طوابق صحيح.")
@@ -217,35 +216,25 @@ fun StructuraFrameScreen() {
                     val fx = lateralLoadText.toDoubleOrNull()
                         ?: error("قيمة الحمل الجانبي غير صالحة.")
 
-                    val concreteMaterial = MaterialSpec(fckOrFc = fcMpa)
-
-                    val colSection = FrameSection(
-                        width = colWidthM,
-                        depth = colDepthM,
-                        material = concreteMaterial
-                    )
-                    val beamSection = FrameSection(
-                        width = beamWidthM,
-                        depth = beamDepthM,
-                        material = concreteMaterial
-                    )
-
-                    val (rawNodes, rawElements) = FramePresetFactory.multiStoryFrame(
+                    val (rawNodes, elements) = FramePresetFactory.multiStoryFrame(
                         stories = stories,
                         bays = bays,
-                        storyHeightM = storyHeightM,
                         bayWidthM = bayWidthM,
-                        columnSection = colSection,
-                        beamSection = beamSection
+                        storyHeightM = storyHeightM,
+                        columnSection = FrameSection(
+                            name = "COL_${colWidthM}x${colDepthM}",
+                            width = colWidthM,
+                            depth = colDepthM,
+                            material = ConcreteMaterial(fckOrFc = fcMpa) // غيّر الاسم إذا اختلف في BeamModels.kt
+                        ),
+                        beamSection = FrameSection(
+                            name = "BEAM_${beamWidthM}x${beamDepthM}",
+                            width = beamWidthM,
+                            depth = beamDepthM,
+                            material = ConcreteMaterial(fckOrFc = fcMpa) // غيّر الاسم إذا اختلف في BeamModels.kt
+                        ),
+                        beamLoadKnM = distributedLoad
                     )
-
-                    val elements = rawElements.map { el ->
-                        if (el.type == FrameElementType.BEAM) {
-                            el.copy(distributedLoadKnM = distributedLoad)
-                        } else {
-                            el
-                        }
-                    }
 
                     val baseRestraints = when (frameSupportType) {
                         FrameSupportType.FIXED -> NodeRestraints(ux = true, uy = true, rz = true)
