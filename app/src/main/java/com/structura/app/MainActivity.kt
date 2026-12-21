@@ -192,7 +192,7 @@ fun StructuraFrameScreen() {
             }
         }
                 Button(
-            onClick = {
+            onClick = {BeamModels.kt
                 try {
                     val stories = storiesText.toIntOrNull()?.coerceAtLeast(1)
                         ?: error("أدخل عدد طوابق صحيح.")
