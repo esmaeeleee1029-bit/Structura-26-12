@@ -19,6 +19,7 @@ import com.structura.app.model.FrameDesignReport
 import com.structura.app.model.FrameElement
 import com.structura.app.model.FrameNode
 import com.structura.app.model.FrameSection
+import com.structura.app.model.Material
 import com.structura.app.model.NodalLoad
 import com.structura.app.model.NodeRestraints
 import com.structura.app.ui.FrameResultsDashboard
@@ -216,23 +217,33 @@ fun StructuraFrameScreen() {
                     val fx = lateralLoadText.toDoubleOrNull()
                         ?: error("قيمة الحمل الجانبي غير صالحة.")
 
+                    val concreteMaterial = Material(
+                        name = "Concrete C${fcMpa.toInt()}",
+                        fckOrFc = fcMpa,
+                        fy = 420.0,
+                        unitWeight = 25.0
+                    )
+
+                    val colSection = FrameSection(
+                        name = "COL_${colWidthM}x${colDepthM}",
+                        width = colWidthM,
+                        depth = colDepthM,
+                        material = concreteMaterial
+                    )
+                    val beamSection = FrameSection(
+                        name = "BEAM_${beamWidthM}x${beamDepthM}",
+                        width = beamWidthM,
+                        depth = beamDepthM,
+                        material = concreteMaterial
+                    )
+
                     val (rawNodes, elements) = FramePresetFactory.multiStoryFrame(
                         stories = stories,
                         bays = bays,
                         bayWidthM = bayWidthM,
                         storyHeightM = storyHeightM,
-                        columnSection = FrameSection(
-                            name = "COL_${colWidthM}x${colDepthM}",
-                            width = colWidthM,
-                            depth = colDepthM,
-                            material = ConcreteMaterial(fckOrFc = fcMpa) // غيّر الاسم إذا اختلف في BeamModels.kt
-                        ),
-                        beamSection = FrameSection(
-                            name = "BEAM_${beamWidthM}x${beamDepthM}",
-                            width = beamWidthM,
-                            depth = beamDepthM,
-                            material = ConcreteMaterial(fckOrFc = fcMpa) // غيّر الاسم إذا اختلف في BeamModels.kt
-                        ),
+                        columnSection = colSection,
+                        beamSection = beamSection,
                         beamLoadKnM = distributedLoad
                     )
 
@@ -264,8 +275,8 @@ fun StructuraFrameScreen() {
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("تحليل الإطار")
-                }
-                        errorMessage?.let { msg ->
+        }
+        errorMessage?.let { msg ->
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer
