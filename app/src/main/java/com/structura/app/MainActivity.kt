@@ -20,7 +20,6 @@ import com.structura.app.model.FrameElement
 import com.structura.app.model.FrameElementType
 import com.structura.app.model.FrameNode
 import com.structura.app.model.FrameSection
-import com.structura.app.model.MaterialSpec
 import com.structura.app.model.NodalLoad
 import com.structura.app.model.NodeRestraints
 import com.structura.app.ui.FrameResultsDashboard
