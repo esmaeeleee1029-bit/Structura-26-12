@@ -116,13 +116,16 @@ fun FrameResultsDashboard(
                 ) {
                     nodes.forEach { node ->
                         val isFixed = node.restraints.ux && node.restraints.uy && node.restraints.rz
+                        val isPinned = node.restraints.ux && node.restraints.uy && !node.restraints.rz
+                        val tag = when {
+                            isFixed -> " [مثبت]"
+                            isPinned -> " [مفصلي]"
+                            else -> ""
+                        }
                         AssistChip(
                             onClick = {},
                             label = {
-                                Text(
-                                    "${node.id} (${fmt(node.xM)}, ${fmt(node.yM)})" +
-                                        if (isFixed) " [مقيد]" else ""
-                                )
+                                Text("${node.id} (${fmt(node.xM)}, ${fmt(node.yM)})$tag")
                             }
                         )
                     }
@@ -233,20 +236,42 @@ private fun FrameSchematicCanvas(
 
         nodes.forEach { node ->
             val p = toOffset(node)
+            val isFixed = node.restraints.ux && node.restraints.uy && node.restraints.rz
+            val isPinned = node.restraints.ux && node.restraints.uy && !node.restraints.rz
 
-            if (node.restraints.ux && node.restraints.uy && node.restraints.rz) {
-                val baseHalf = 14f
-                val supportPath = Path().apply {
-                    moveTo(p.x - baseHalf, p.y + 12f)
-                    lineTo(p.x + baseHalf, p.y + 12f)
+            when {
+                isFixed -> {
+                    val baseHalf = 14f
+                    drawLine(
+                        color = supportColor,
+                        start = Offset(p.x - baseHalf, p.y),
+                        end = Offset(p.x + baseHalf, p.y),
+                        strokeWidth = 4f
+                    )
+                    val hatchPath = Path().apply {
+                        moveTo(p.x - baseHalf, p.y + 12f)
+                        lineTo(p.x + baseHalf, p.y + 12f)
+                    }
+                    drawPath(hatchPath, color = supportColor, style = Stroke(width = 5f))
                 }
-                drawPath(supportPath, color = supportColor, style = Stroke(width = 5f))
-                drawLine(
-                    color = supportColor,
-                    start = Offset(p.x - baseHalf, p.y),
-                    end = Offset(p.x + baseHalf, p.y),
-                    strokeWidth = 4f
-                )
+
+                isPinned -> {
+                    val halfW = 12f
+                    val h = 14f
+                    val pinPath = Path().apply {
+                        moveTo(p.x, p.y)
+                        lineTo(p.x - halfW, p.y + h)
+                        lineTo(p.x + halfW, p.y + h)
+                        close()
+                    }
+                    drawPath(pinPath, color = supportColor, style = Stroke(width = 3f))
+                    drawLine(
+                        color = supportColor,
+                        start = Offset(p.x - halfW - 3f, p.y + h + 4f),
+                        end = Offset(p.x + halfW + 3f, p.y + h + 4f),
+                        strokeWidth = 3f
+                    )
+                }
             }
 
             drawCircle(
