@@ -23,9 +23,7 @@ import com.structura.app.model.FrameSection
 import com.structura.app.model.MaterialSpec
 import com.structura.app.model.NodalLoad
 import com.structura.app.model.NodeRestraints
-import com.structura.app.storage.FrameScenarioStore
 import com.structura.app.ui.FrameResultsDashboard
-import java.util.Locale
 import kotlin.math.abs
 private enum class FrameSupportType(val label: String) {
     FIXED("مثبت (Fixed)"),
@@ -63,7 +61,6 @@ fun StructuraFrameScreen() {
 
     var fcMpaText by remember { mutableStateOf("25") }
     var distributedLoadText by remember { mutableStateOf("18.0") }
-    var storyLoadsText by remember { mutableStateOf("18, 12") }
     var lateralLoadText by remember { mutableStateOf("20.0") }
 
     var frameSupportType by remember { mutableStateOf(FrameSupportType.FIXED) }
@@ -71,7 +68,6 @@ fun StructuraFrameScreen() {
     var frameNodes by remember { mutableStateOf<List<FrameNode>>(emptyList()) }
     var frameElements by remember { mutableStateOf<List<FrameElement>>(emptyList()) }
     var frameReport by remember { mutableStateOf<FrameDesignReport?>(null) }
-    var savedScenarios by remember { mutableStateOf(FrameScenarioStore.loadAll(context)) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     fun clearResults() {
@@ -169,19 +165,11 @@ fun StructuraFrameScreen() {
             OutlinedTextField(
                 value = distributedLoadText,
                 onValueChange = { distributedLoadText = it; clearResults() },
-                label = { Text("حمل افتراضي (kN/m)") },
+                label = { Text("حمل موزع (kN/m)") },
                 modifier = Modifier.weight(1f),
                 singleLine = true
             )
         }
-
-        OutlinedTextField(
-            value = storyLoadsText,
-            onValueChange = { storyLoadsText = it; clearResults() },
-            label = { Text("أحمال الطوابق kN/m (مثال: 18, 12)") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
 
         OutlinedTextField(
             value = lateralLoadText,
@@ -226,37 +214,39 @@ fun StructuraFrameScreen() {
                     val fcMpa = fcMpaText.toDoubleOrNull()?.takeIf { it > 0.0 }
                         ?: error("قيمة f'c غير صالحة.")
                     val distributedLoad = distributedLoadText.toDoubleOrNull()
-                        ?: error("قيمة الحمل الافتراضي غير صالحة.")
+                        ?: error("قيمة الحمل الموزع غير صالحة.")
                     val fx = lateralLoadText.toDoubleOrNull()
                         ?: error("قيمة الحمل الجانبي غير صالحة.")
 
-                    val concreteMaterial = MaterialSpec(
-                        name = "Concrete",
-                        fckOrFc = fcMpa
-                    )
+                    val concreteMaterial = MaterialSpec(fckOrFc = fcMpa)
 
-                    val columnSection = FrameSection(
-                        name = "Col ${colWidthM}x${colDepthM}",
+                    val colSection = FrameSection(
                         width = colWidthM,
                         depth = colDepthM,
                         material = concreteMaterial
                     )
-
                     val beamSection = FrameSection(
-                        name = "Beam ${beamWidthM}x${beamDepthM}",
                         width = beamWidthM,
                         depth = beamDepthM,
                         material = concreteMaterial
                     )
 
-                    val (rawNodes, elements) = FramePresetFactory.multiStoryFrame(
+                    val (rawNodes, rawElements) = FramePresetFactory.multiStoryFrame(
                         stories = stories,
                         bays = bays,
                         storyHeightM = storyHeightM,
                         bayWidthM = bayWidthM,
-                        columnSection = columnSection,
+                        columnSection = colSection,
                         beamSection = beamSection
                     )
+
+                    val elements = rawElements.map { el ->
+                        if (el.type == FrameElementType.BEAM) {
+                            el.copy(distributedLoadKnM = distributedLoad)
+                        } else {
+                            el
+                        }
+                    }
 
                     val baseRestraints = when (frameSupportType) {
                         FrameSupportType.FIXED -> NodeRestraints(ux = true, uy = true, rz = true)
@@ -268,32 +258,15 @@ fun StructuraFrameScreen() {
                         if (isBase) node.copy(restraints = baseRestraints) else node
                     }
 
-                    val parsedStoryLoads = storyLoadsText
-                        .split(',', ' ')
-                        .mapNotNull { it.trim().toDoubleOrNull() }
-                        .ifEmpty { listOf(distributedLoad) }
-
-                    val nodeById = configuredNodes.associateBy { it.id }
-                    val levels = configuredNodes.map { it.yM }.distinct().sorted().drop(1)
-
-                    val weightedElements = elements.map { el ->
-                        if (el.type != FrameElementType.BEAM) return@map el
-                        val y = nodeById[el.startNodeId]?.yM ?: return@map el
-                        val levelIndex = levels.indexOfFirst { abs(it - y) < 1e-4 }
-                        if (levelIndex < 0) return@map el
-                        val w = parsedStoryLoads.getOrElse(levelIndex) { parsedStoryLoads.last() }
-                        el.copy(distributedLoadKnM = w)
-                    }
-
                     frameNodes = configuredNodes
-                    frameElements = weightedElements
+                    frameElements = elements
 
                     val topLeftNodeId = "N_${stories}_0"
                     frameReport = FrameMatrixSolver.solve(
                         nodes = configuredNodes,
-                        elements = weightedElements,
+                        elements = elements,
                         nodalLoads = listOf(NodalLoad(nodeId = topLeftNodeId, fxKn = fx)),
-                        title = "إطار $stories طابق × $bays باكيات (${frameSupportType.name})"
+                        title = "إطار $stories طابق × $bays باكيات"
                     )
                     errorMessage = null
                 } catch (ex: Exception) {
@@ -333,68 +306,6 @@ fun StructuraFrameScreen() {
                     )
                 }
             )
-
-            Button(
-                onClick = {
-                    val maxColAxial = report.elements
-                        .filter { it.type == FrameElementType.COLUMN }
-                        .maxOfOrNull { it.axialKn } ?: 0.0
-                    val maxBeamMom = report.elements
-                        .filter { it.type == FrameElementType.BEAM }
-                        .maxOfOrNull { it.maxMomentKnM } ?: 0.0
-                    val maxBaseMz = report.reactions.maxOfOrNull { abs(it.mzKnM) } ?: 0.0
-                    val overCount = report.elements.count { it.designStatus == "OVER" }
-
-                    savedScenarios = FrameScenarioStore.saveScenario(
-                        context = context,
-                        title = report.title,
-                        supportType = frameSupportType.name,
-                        stories = storiesText.toIntOrNull() ?: 1,
-                        bays = baysText.toIntOrNull() ?: 1,
-                        maxColAxialKn = maxColAxial,
-                        maxBeamMomentKnM = maxBeamMom,
-                        maxBaseMzKnM = maxBaseMz,
-                        maxDriftRatio = report.maxDriftRatio,
-                        overstressedCount = overCount
-                    )
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("حفظ الحالة للمقارنة (FIXED / PINNED)")
-            }
-        }
-
-        if (savedScenarios.isNotEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "مقارنة الحالات المحفوظة (${savedScenarios.size})",
-                            fontWeight = FontWeight.Bold
-                        )
-                        TextButton(
-                            onClick = {
-                                FrameScenarioStore.clearAll(context)
-                                savedScenarios = emptyList()
-                            }
-                        ) {
-                            Text("مسح")
-                        }
-                    }
-                    savedScenarios.forEach { s ->
-                        Text(
-                            text = "• ${s.title} | Mz_base=${String.format(Locale.US, "%.1f", s.maxBaseMzKnM)} | Drift=${String.format(Locale.US, "%.4f", s.maxDriftRatio)} | OVER=${s.overstressedCount}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
         }
     }
 }
