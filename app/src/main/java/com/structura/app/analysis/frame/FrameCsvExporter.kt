@@ -20,8 +20,8 @@ object FrameCsvExporter {
                 "SUMMARY",
                 report.loadCaseId,
                 report.loadCaseName,
-                fmt(report.maxBeamMomentKNm),
-                fmt(report.maxBeamMomentStationM),
+                fmt4(report.maxBeamMomentKNm),
+                fmt4(report.maxBeamMomentStationM),
                 "",
                 ""
             )
@@ -33,9 +33,9 @@ object FrameCsvExporter {
                     "REACTION",
                     nodeId.toString(),
                     nodeLabels[nodeId] ?: "N$nodeId",
-                    fmt(rxn.getOrElse(0) { 0.0 }),
-                    fmt(rxn.getOrElse(1) { 0.0 }),
-                    fmt(rxn.getOrElse(2) { 0.0 }),
+                    fmt4(rxn.getOrElse(0) { 0.0 }),
+                    fmt4(rxn.getOrElse(1) { 0.0 }),
+                    fmt4(rxn.getOrElse(2) { 0.0 }),
                     ""
                 )
             )
@@ -48,9 +48,9 @@ object FrameCsvExporter {
                     "DISPLACEMENT",
                     nodeId.toString(),
                     nodeLabels[nodeId] ?: "N$nodeId",
-                    fmt(disp.getOrElse(0) { 0.0 }),
-                    fmt(disp.getOrElse(1) { 0.0 }),
-                    fmt(disp.getOrElse(2) { 0.0 }),
+                    fmt6(disp.getOrElse(0) { 0.0 }),
+                    fmt6(disp.getOrElse(1) { 0.0 }),
+                    fmt6(disp.getOrElse(2) { 0.0 }),
                     ""
                 )
             )
@@ -68,11 +68,11 @@ object FrameCsvExporter {
                         elId,
                         label,
                         st.stationIndex.toString(),
-                        fmt(st.distanceMeters),
-                        fmt(st.axialKN),
-                        fmt(st.shearKN),
-                        fmt(st.momentKNm),
-                        fmt(st.deflectionLocalM)
+                        fmt4(st.distanceMeters),
+                        fmt4(st.axialKN),
+                        fmt4(st.shearKN),
+                        fmt4(st.momentKNm),
+                        fmt6(st.deflectionLocalM)
                     )
                 )
             }
@@ -81,7 +81,9 @@ object FrameCsvExporter {
         return sb.toString()
     }
 
-    private fun fmt(value: Double): String = String.format(Locale.US, "%.4f", value)
+    private fun fmt4(value: Double): String = String.format(Locale.US, "%.4f", value)
+
+    private fun fmt6(value: Double): String = String.format(Locale.US, "%.6f", value)
 
     private fun csvRow(vararg cols: String): String =
         cols.joinToString(",") { col ->
