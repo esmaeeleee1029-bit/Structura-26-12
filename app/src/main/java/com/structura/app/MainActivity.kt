@@ -3,6 +3,7 @@ package com.structura.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +22,7 @@ import com.structura.app.export.FrameProjectStorage
 import com.structura.app.model.BuildingGridConfig
 import com.structura.app.model.FrameDesignReport
 import com.structura.app.model.FrameElement
+import com.structura.app.model.FrameElementType
 import com.structura.app.model.FrameNode
 import com.structura.app.model.FrameProjectSnapshot
 import com.structura.app.model.FrameSection
@@ -30,6 +32,7 @@ import com.structura.app.model.NodeRestraints
 import com.structura.app.model.ViewMode
 import com.structura.app.ui.BuildingGridViewport
 import com.structura.app.ui.FrameResultsDashboard
+import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 private enum class FrameSupportType(val label: String) {
@@ -79,6 +82,9 @@ fun StructuraFrameScreen() {
     var multiResult by remember { mutableStateOf<MultiComboAnalysisResult?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    var showLoadDialog by remember { mutableStateOf(false) }
+    var savedProjects by remember { mutableStateOf<List<File>>(emptyList()) }
 
     fun clearResults() {
         frameReport = null
@@ -166,7 +172,8 @@ fun StructuraFrameScreen() {
                 singleLine = true
             )
         }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = fcMpaText,
                 onValueChange = { fcMpaText = it; clearResults() },
@@ -328,7 +335,12 @@ fun StructuraFrameScreen() {
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             FilterChip(
                 selected = viewMode == ViewMode.ELEVATION,
                 onClick = { viewMode = ViewMode.ELEVATION },
@@ -362,6 +374,115 @@ fun StructuraFrameScreen() {
             ) {
                 Text("حفظ JSON")
             }
+            OutlinedButton(
+                onClick = {
+                    savedProjects = FrameProjectStorage.listSavedProjects(context)
+                    showLoadDialog = true
+                }
+            ) {
+                Text("تحميل JSON")
+            }
+        }
+
+        if (showLoadDialog) {
+            AlertDialog(
+                onDismissRequest = { showLoadDialog = false },
+                title = { Text("المشاريع المحفوظة (JSON)") },
+                text = {
+                    if (savedProjects.isEmpty()) {
+                        Text("لا توجد مشاريع محفوظة بعد.")
+                    } else {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            savedProjects.forEach { file ->
+                                TextButton(
+                                    onClick = {
+                                        try {
+                                            val snap = FrameProjectStorage.loadJson(file)
+                                            storiesText = snap.stories.toString()
+                                            baysText = snap.bays.toString()
+                                            storyHeightText = snap.storyHeightM.toString()
+                                            bayWidthText = snap.bayWidthM.toString()
+
+                                            val firstCol = snap.elements.firstOrNull { it.type == FrameElementType.COLUMN }
+                                            val firstBeam = snap.elements.firstOrNull { it.type == FrameElementType.BEAM }
+                                            firstCol?.section?.let { sec ->
+                                                colWidthText = sec.width.toString()
+                                                colDepthText = sec.depth.toString()
+                                                fcMpaText = sec.material.fckOrFc.toInt().toString()
+                                            }
+                                            firstBeam?.let { beam ->
+                                                beamWidthText = beam.section.width.toString()
+                                                beamDepthText = beam.section.depth.toString()
+                                                distributedLoadText = beam.distributedLoadKnM.toString()
+                                            }
+
+                                            val eqCase = snap.loadCases.firstOrNull { it.id == "EQX" }
+                                            if (eqCase != null) {
+                                                lateralLoadText = eqCase.topLateralFxKn.toString()
+                                            }
+
+                                            val baseNode = snap.nodes.firstOrNull { abs(it.yM) < 1e-6 }
+                                            frameSupportType = if (baseNode?.restraints?.rz == false) {
+                                                FrameSupportType.PINNED
+                                            } else {
+                                                FrameSupportType.FIXED
+                                            }
+
+                                            frameNodes = snap.nodes
+                                            frameElements = snap.elements
+
+                                            val topLeftNodeId = "N_${snap.stories}_0"
+                                            val fx = lateralLoadText.toDoubleOrNull() ?: 0.0
+                                            frameReport = FrameMatrixSolver.solve(
+                                                nodes = snap.nodes,
+                                                elements = snap.elements,
+                                                nodalLoads = listOf(NodalLoad(nodeId = topLeftNodeId, fxKn = fx)),
+                                                title = snap.title
+                                            )
+
+                                            val cases = snap.loadCases.ifEmpty {
+                                                LoadCombinationEngine.defaultCases(
+                                                    distributedLoadKnM = distributedLoadText.toDoubleOrNull() ?: 18.0,
+                                                    topLateralFxKn = fx
+                                                )
+                                            }
+                                            val combos = snap.combinations.ifEmpty {
+                                                LoadCombinationEngine.defaultCombinations()
+                                            }
+                                            multiResult = LoadCombinationEngine.solveAll(
+                                                nodes = snap.nodes,
+                                                baseElements = snap.elements,
+                                                topLeftNodeId = topLeftNodeId,
+                                                cases = cases,
+                                                combinations = combos,
+                                                title = snap.title
+                                            )
+
+                                            statusMessage = "تم تحميل المشروع: ${file.name}"
+                                            errorMessage = null
+                                        } catch (ex: Exception) {
+                                            errorMessage = ex.message ?: "تعذر تحميل المشروع."
+                                        } finally {
+                                            showLoadDialog = false
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(text = file.nameWithoutExtension)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showLoadDialog = false }) {
+                        Text("إغلاق")
+                    }
+                }
+            )
         }
                 if (frameNodes.isNotEmpty()) {
             val storiesInt = storiesText.toIntOrNull()?.coerceAtLeast(1) ?: 2
@@ -397,7 +518,8 @@ fun StructuraFrameScreen() {
                 }
             }
         }
-                frameReport?.let { report ->
+
+        frameReport?.let { report ->
             FrameResultsDashboard(
                 frameReport = report,
                 nodes = frameNodes,
