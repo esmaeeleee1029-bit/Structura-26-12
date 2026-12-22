@@ -284,3 +284,4 @@ private fun SummaryCard(report: FrameAnalysisReport) {
     }
 }
 
+private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
