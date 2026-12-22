@@ -76,6 +76,14 @@ fun FrameAnalysisScreen(
     val nodeLabels = remember(uiState.project.nodes) {
         uiState.project.nodes.associate { it.id to it.label }
     }
+    val designReport = remember(activeReport, uiState.project.elements) {
+        activeReport?.let { rep ->
+            FrameDesignEngine.designReport(
+                report = rep,
+                elements = uiState.project.elements
+            )
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -145,6 +153,14 @@ fun FrameAnalysisScreen(
                 }
             }
 
+            item {
+                Text(
+                    text = "اصطلاح الإشارات: Rz يتبع المحور العالمي Z (موجب للأعلى، سالب للأسفل). التصميم المبدئي وفق ACI 318 (fc'=20 MPa, fy=420 MPa).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             if (uiState.errorMessage != null) {
                 item {
                     Card(
@@ -208,6 +224,72 @@ fun FrameAnalysisScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "Max |M| = ${fmt2(res.maxMomentAbsKNm)} kN·m  |  Max |V| = ${fmt2(res.maxShearAbsKNm)} kN",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (designReport != null) {
+                    item {
+                        Text(
+                            text = "التصميم والتدقيق الإنشائي (${designReport.loadCaseId})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    items(designReport.beamDesigns, key = { "beam_${it.elementId}" }) { beam ->
+                        val container = if (beam.shearOk) {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = container)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "جائز ${beam.label} — تسليح وكانات",
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "عزم علوي: ${fmt2(beam.topMomentKNm)} kN·m  |  عزم سفلي: ${fmt2(beam.bottomMomentKNm)} kN·m",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = "قص أقصى: ${fmt2(beam.maxShearKN)} kN  |  ${beam.notes}",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+
+                    items(designReport.columnDesigns, key = { "col_${it.elementId}" }) { col ->
+                        val container = if (col.isSafe) {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = container)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "عمود ${col.label} — ${if (col.isSafe) "آمن مبدئياً" else "تنبيه إنشائي"}",
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "N = ${fmt2(col.axialKN)} kN  |  M = ${fmt2(col.momentKNm)} kN·m  |  e = ${fmt1(col.eccentricityMm)} mm",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = col.notes,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -283,5 +365,7 @@ private fun SummaryCard(report: FrameAnalysisReport) {
         }
     }
 }
+
+private fun fmt1(v: Double): String = String.format(Locale.US, "%.1f", v)
 
 private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
