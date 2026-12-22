@@ -73,16 +73,26 @@ fun FrameAnalysisScreen(
     }
 
     val activeReport = uiState.reports[uiState.selectedCaseId]
-    val nodeLabels = remember(uiState.project.nodes) {
-        uiState.project.nodes.associate { it.id to it.label }
+    val nodesList = remember(uiState.project.nodes) {
+        (uiState.project.nodes as? Map<*, *>)?.values?.filterIsInstance<FrameNode2D>()
+            ?: uiState.project.nodes.toList()
     }
-    val designReport = remember(activeReport, uiState.project.elements) {
-        activeReport?.let { rep ->
-            FrameDesignEngine.designReport(
-                report = rep,
-                elements = uiState.project.elements
-            )
-        }
+    val elementsList = remember(uiState.project.elements) {
+        (uiState.project.elements as? Map<*, *>)?.values?.filterIsInstance<FrameElement2D>()
+            ?: uiState.project.elements.toList()
+    }
+    val loadCasesList = remember(uiState.project.loadCases) {
+        (uiState.project.loadCases as? Map<*, *>)?.values?.filterIsInstance<FrameLoadCase>()
+            ?: uiState.project.loadCases.toList()
+    }
+    val nodeLabels = remember(nodesList) {
+        nodesList.associate { node -> node.id to node.label }
+    }
+    val designReport = uiState.lastDesignReport ?: activeReport?.let { rep ->
+        FrameDesignEngine.designReport(
+            report = rep,
+            elements = elementsList
+        )
     }
 
     Scaffold(
@@ -108,7 +118,7 @@ fun FrameAnalysisScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    uiState.project.loadCases.forEach { lc ->
+                    loadCasesList.forEach { lc ->
                         FilterChip(
                             selected = lc.id == uiState.selectedCaseId,
                             onClick = { uiState = controller.selectCase(uiState, lc.id) },
@@ -190,7 +200,9 @@ fun FrameAnalysisScreen(
                     )
                 }
 
-                items(activeReport.supportReactions.entries.toList(), key = { it.key }) { (nodeId, rxn) ->
+                items(activeReport.supportReactions.entries.toList(), key = { entry -> entry.key }) { entry ->
+                    val nodeId = entry.key
+                    val rxn = entry.value
                     val label = nodeLabels[nodeId] ?: "Node $nodeId"
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp)) {
@@ -212,7 +224,7 @@ fun FrameAnalysisScreen(
                     )
                 }
 
-                items(uiState.project.elements, key = { it.id }) { el ->
+                items(elementsList, key = { el -> el.id }) { el ->
                     val res = activeReport.elementResults[el.id]
                     if (res != null) {
                         Card(modifier = Modifier.fillMaxWidth()) {
@@ -240,7 +252,7 @@ fun FrameAnalysisScreen(
                         )
                     }
 
-                    items(designReport.beamDesigns, key = { "beam_${it.elementId}" }) { beam ->
+                    items(designReport.beamDesigns, key = { beam -> "beam_${beam.elementId}" }) { beam ->
                         val container = if (beam.shearOk) {
                             MaterialTheme.colorScheme.surfaceVariant
                         } else {
@@ -268,7 +280,7 @@ fun FrameAnalysisScreen(
                         }
                     }
 
-                    items(designReport.columnDesigns, key = { "col_${it.elementId}" }) { col ->
+                    items(designReport.columnDesigns, key = { col -> "col_${col.elementId}" }) { col ->
                         val container = if (col.isSafe) {
                             MaterialTheme.colorScheme.surfaceVariant
                         } else {
