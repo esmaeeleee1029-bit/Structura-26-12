@@ -7,7 +7,8 @@ object FrameCsvExporter {
     fun exportReportCsv(
         report: FrameAnalysisReport,
         nodes: List<FrameNode2D>,
-        elements: List<FrameElement2D>
+        elements: List<FrameElement2D>,
+        designReport: FrameDesignReport? = null
     ): String {
         val sb = StringBuilder()
         val nodeLabels = nodes.associate { it.id to it.label }
@@ -78,8 +79,44 @@ object FrameCsvExporter {
             }
         }
 
+        // 4. قسم ملخص التصميم والتدقيق الإنشائي
+        if (designReport != null) {
+            sb.appendLine()
+            sb.appendLine("DESIGN_TYPE,ELEMENT_ID,LABEL,METRIC_1,METRIC_2,METRIC_3,STATUS_OR_NOTES")
+
+            for (beam in designReport.beamDesigns) {
+                sb.appendLine(
+                    csvRow(
+                        "BEAM",
+                        beam.elementId,
+                        beam.label,
+                        fmt2(beam.topAsReqMm2),
+                        fmt2(beam.bottomAsReqMm2),
+                        beam.stirrupSpacingMm.toString(),
+                        if (beam.shearOk) beam.notes else "FAIL: ${beam.notes}"
+                    )
+                )
+            }
+
+            for (col in designReport.columnDesigns) {
+                sb.appendLine(
+                    csvRow(
+                        "COLUMN",
+                        col.elementId,
+                        col.label,
+                        fmt2(col.axialKN),
+                        fmt2(col.momentKNm),
+                        fmt2(col.momentRatio),
+                        if (col.isSafe) "OK - ${col.notes}" else "CHECK - ${col.notes}"
+                    )
+                )
+            }
+        }
+
         return sb.toString()
     }
+
+    private fun fmt2(value: Double): String = String.format(Locale.US, "%.2f", value)
 
     private fun fmt4(value: Double): String = String.format(Locale.US, "%.4f", value)
 
