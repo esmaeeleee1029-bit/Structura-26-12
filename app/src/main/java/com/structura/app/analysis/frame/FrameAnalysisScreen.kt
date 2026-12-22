@@ -273,11 +273,14 @@ private fun SummaryCard(report: FrameAnalysisReport) {
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "أقصى عزم في الجائز: ${fmt2(report.maxBeamMomentKNm)} kN·m عند x = ${fmt2(report.maxBeamMomentStationM)} m",
+                text = "أقصى عزم في الجائز: ${fmt2(report.maxBeamMomentKNm)} kN·m",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = "الموقع: x = ${fmt2(report.maxBeamMomentStationM)} m",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
     }
 }
 
-private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
