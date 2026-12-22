@@ -1,9 +1,7 @@
 package com.structura.app.analysis.frame
 
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.sin
 
 object FrameSolverEngine {
 
@@ -123,7 +121,6 @@ object FrameSolverEngine {
             dispGlobal[freeDofs[i]] = uFree[i]
         }
 
-        // ردود الأفعال: R = K_full * u - F_equiv_nodal (حيث F_equiv_nodal = -feGlobal_sum)
         val reactionsGlobal = DoubleArray(dofCount)
         for (r in 0 until dofCount) {
             var ku = 0.0
@@ -175,8 +172,9 @@ object FrameSolverEngine {
                 .filter { it.elementId == el.id && it.loadCaseId == loadCase.id }
                 .sumOf { it.uniformGravityKNm }
             val selfWeightGravity = el.section.areaM2 * el.material.densityKNm3 * loadCase.selfWeightMultiplier
-            val qTransverse = (-userGravity - selfWeightGravity) * geom.cosA
-            val qAxial = (-userGravity - selfWeightGravity) * geom.sinA
+            val qGlobalZ = -(userGravity + selfWeightGravity)
+            val qTransverse = qGlobalZ * geom.cosA
+            val qAxial = qGlobalZ * geom.sinA
 
             val stations = buildStations(el, geom.length, uLocalEl, forcesLocal, qAxial, qTransverse)
             val maxM = stations.maxOfOrNull { abs(it.momentKNm) } ?: 0.0
@@ -306,9 +304,8 @@ object FrameSolverEngine {
     ): List<ElementStationForce> {
         val count = el.outputStations.coerceAtLeast(2)
         val n1 = forcesLocal[0]
-        val v1 = forcesLocal[1]
+        val v1Start = -forcesLocal[1]
         val m1 = forcesLocal[2]
-        val m2 = forcesLocal[5]
         val theta1 = uLocal[2]
         val theta2 = uLocal[5]
 
@@ -316,11 +313,10 @@ object FrameSolverEngine {
             val ratio = idx.toDouble() / (count - 1)
             val x = ratio * length
             val axial = -n1 - qAxial * x
-            val shear = v1 + qTransverse * x
 
-            val endMomentInterp = m1 * (1.0 - ratio) + (-m2) * ratio
-            val parabolicMoment = 0.5 * qTransverse * x * (length - x)
-            val moment = endMomentInterp + parabolicMoment
+            // القص يتطور من v1Start وفق قوى القطع الموزعة qTransverse بحيث يعبر الصفر قرب منتصف البحر
+            val shear = v1Start + qTransverse * x
+            val moment = m1 + v1Start * x + 0.5 * qTransverse * x * x
 
             val xi = x / length
             val h1 = 1 - 3 * xi * xi + 2 * xi * xi * xi
