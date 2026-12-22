@@ -2,94 +2,126 @@ package com.structura.app.analysis.frame
 
 import android.content.Context
 
-data class FrameUiState(
-    val project: FrameProjectData,
+data class FrameAnalysisUiState(
+    val project: FrameProject2D = App1FramePreset.createProject(),
+    val selectedCaseId: String = "U1",
     val reports: Map<String, FrameAnalysisReport> = emptyMap(),
-    val selectedCaseId: String = App1FramePreset.CASE_U1,
+    val lastDesignReport: FrameDesignReport? = null,
     val lastCsvPreview: String? = null,
     val errorMessage: String? = null
 )
 
-class FrameAnalysisController(context: Context) {
+class FrameAnalysisController(
+    context: Context
+) {
+    private val storage = FrameStorageRepository(context.applicationContext)
 
-    private val repository = FrameStorageRepository(context)
+    fun loadInitialState(): FrameAnalysisUiState {
+        val loadedProject = runCatching { storage.loadProject() }
+            .getOrElse { App1FramePreset.createProject() }
 
-    fun loadInitialState(): FrameUiState {
-        val project = repository.loadOrSeedApp1()
-        val lastCsv = repository.loadLastCsvExport()
-        val initialState = FrameUiState(
-            project = project,
-            selectedCaseId = project.loadCases.firstOrNull { it.id == App1FramePreset.CASE_U1 }?.id
-                ?: project.loadCases.firstOrNull()?.id.orEmpty(),
-            lastCsvPreview = lastCsv
+        val initialState = FrameAnalysisUiState(
+            project = loadedProject,
+            selectedCaseId = defaultCaseId(loadedProject)
         )
         return runAnalysis(initialState)
     }
 
-    fun resetToApp1(): FrameUiState {
-        val seeded = repository.seedApp1()
-        val state = FrameUiState(
-            project = seeded,
-            selectedCaseId = App1FramePreset.CASE_U1,
-            lastCsvPreview = repository.loadLastCsvExport(),
+    fun selectCase(state: FrameAnalysisUiState, caseId: String): FrameAnalysisUiState {
+        val report = state.reports[caseId]
+        val designReport = report?.let {
+            FrameDesignEngine.designReport(
+                report = it,
+                elements = state.project.elements
+            )
+        }
+        return state.copy(
+            selectedCaseId = caseId,
+            lastDesignReport = designReport,
             errorMessage = null
         )
-        return runAnalysis(state)
     }
 
-    fun selectCase(current: FrameUiState, caseId: String): FrameUiState {
-        return current.copy(selectedCaseId = caseId, errorMessage = null)
-    }
-
-    fun updateDistributedLoad(
-        current: FrameUiState,
-        elementId: String,
-        loadCaseId: String,
-        uniformGravityKNm: Double
-    ): FrameUiState {
-        val updatedLoads = current.project.distributedLoads
-            .filterNot { it.elementId == elementId && it.loadCaseId == loadCaseId }
-            .toMutableList()
-            .apply {
-                add(FrameDistributedLoad(elementId, loadCaseId, uniformGravityKNm))
-            }
-
-        val updatedProject = current.project.copy(distributedLoads = updatedLoads)
-        repository.saveProject(updatedProject)
-        return runAnalysis(current.copy(project = updatedProject))
-    }
-
-    fun runAnalysis(current: FrameUiState): FrameUiState {
+    fun runAnalysis(state: FrameAnalysisUiState): FrameAnalysisUiState {
         return runCatching {
             val reports = FrameSolverEngine.solveAll(
-                nodes = current.project.nodes,
-                elements = current.project.elements,
-                loadCases = current.project.loadCases,
-                distributedLoads = current.project.distributedLoads
+                nodes = state.project.nodes,
+                elements = state.project.elements,
+                loadCases = state.project.loadCases,
+                distributedLoads = state.project.distributedLoads
             )
-            val validSelectedId = if (reports.containsKey(current.selectedCaseId)) {
-                current.selectedCaseId
+            storage.saveProject(state.project)
+
+            val selectedId = if (reports.containsKey(state.selectedCaseId)) {
+                state.selectedCaseId
             } else {
-                reports.keys.firstOrNull().orEmpty()
+                defaultCaseId(state.project, reports.keys.firstOrNull())
             }
-            current.copy(
+            val activeReport = reports[selectedId]
+            val designReport = activeReport?.let {
+                FrameDesignEngine.designReport(
+                    report = it,
+                    elements = state.project.elements
+                )
+            }
+
+            state.copy(
+                selectedCaseId = selectedId,
                 reports = reports,
-                selectedCaseId = validSelectedId,
+                lastDesignReport = designReport,
                 errorMessage = null
             )
-        }.getOrElse { ex ->
-            current.copy(errorMessage = ex.message ?: "خطأ غير متوقع أثناء التحليل")
+        }.getOrElse { err ->
+            state.copy(
+                errorMessage = "فشل التحليل: ${err.message ?: "خطأ غير معروف"}"
+            )
         }
     }
 
-    fun exportSelectedCaseCsv(current: FrameUiState): Pair<FrameUiState, String?> {
-        val report = current.reports[current.selectedCaseId] ?: return current to null
+    fun resetToApp1(): FrameAnalysisUiState {
+        val preset = App1FramePreset.createProject()
+        storage.saveProject(preset)
+        return runAnalysis(
+            FrameAnalysisUiState(
+                project = preset,
+                selectedCaseId = defaultCaseId(preset),
+                lastCsvPreview = null,
+                errorMessage = null
+            )
+        )
+    }
+
+    fun exportSelectedCaseCsv(state: FrameAnalysisUiState): Pair<FrameAnalysisUiState, String?> {
+        val report = state.reports[state.selectedCaseId]
+            ?: return state.copy(errorMessage = "لا توجد نتائج تحليل متاحة للتصدير") to null
+
+        val designReport = state.lastDesignReport?.takeIf { it.loadCaseId == report.loadCaseId }
+            ?: FrameDesignEngine.designReport(
+                report = report,
+                elements = state.project.elements
+            )
+
         val csv = FrameCsvExporter.exportReportCsv(
             report = report,
-            nodes = current.project.nodes,
-            elements = current.project.elements
+            nodes = state.project.nodes,
+            elements = state.project.elements,
+            designReport = designReport
         )
-        repository.saveLastCsvExport(csv)
-        return current.copy(lastCsvPreview = csv, errorMessage = null) to csv
+
+        val nextState = state.copy(
+            lastDesignReport = designReport,
+            lastCsvPreview = csv,
+            errorMessage = null
+        )
+        return nextState to csv
+    }
+
+    private fun defaultCaseId(project: FrameProject2D, fallback: String? = null): String {
+        return when {
+            project.loadCases.any { it.id == "U1" } -> "U1"
+            project.loadCases.isNotEmpty() -> project.loadCases.first().id
+            fallback != null -> fallback
+            else -> "FRAME"
+        }
     }
 }
