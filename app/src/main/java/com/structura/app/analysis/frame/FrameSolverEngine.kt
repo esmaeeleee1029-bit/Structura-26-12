@@ -1,7 +1,6 @@
 package com.structura.app.analysis.frame
 
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -16,12 +15,10 @@ object FrameSolverEngine {
     ): Map<String, FrameAnalysisReport> {
         val reports = linkedMapOf<String, FrameAnalysisReport>()
 
-        // 1. حل الحالات الأساسية أولاً (DEAD, LIVE)
         for (lc in loadCases.filter { it.type != LoadCaseType.COMBO }) {
             reports[lc.id] = solveBasicCase(nodes, elements, lc, distributedLoads)
         }
 
-        // 2. تركيب الحالات المركبة (COMBO) خطياً
         for (combo in loadCases.filter { it.type == LoadCaseType.COMBO }) {
             val baseReports = combo.factors.mapNotNull { (caseId, factor) ->
                 reports[caseId]?.let { it to factor }
@@ -81,7 +78,6 @@ object FrameSolverEngine {
                 }
             }
 
-            // الأحمال الموزعة على العنصر + الوزن الذاتي
             val userGravity = distributedLoads
                 .filter { it.elementId == el.id && it.loadCaseId == loadCase.id }
                 .sumOf { it.uniformGravityKNm }
@@ -89,7 +85,6 @@ object FrameSolverEngine {
             val selfWeightGravity = el.section.areaM2 * el.material.densityKNm3 * loadCase.selfWeightMultiplier
             val totalGravityKNm = userGravity + selfWeightGravity
 
-            // qGlobalZ = -totalGravityKNm (لأن Z موجب للأعلى)
             val qGlobalZ = -totalGravityKNm
             val qLocalAxial = qGlobalZ * sinA
             val qLocalTransverse = qGlobalZ * cosA
@@ -97,14 +92,12 @@ object FrameSolverEngine {
             val feLocal = fixedEndForcesLocal(length, qLocalAxial, qLocalTransverse)
             elementFixedEndLocal[el.id] = feLocal
 
-            // F_eq_global = T^T * feLocal (إشارة معاكسة للقوى الثابتة عند التجميع في K*u = F_ext - F_eq)
             val feGlobal = multiplyTransposeV(tMat, feLocal)
             for (r in 0 until 6) {
                 globalEquivalentLoad[elDofs[r]] -= feGlobal[r]
             }
         }
 
-        // تحديد درجات الحرية المقيدة والحرة
         val restrainedDofs = mutableSetOf<Int>()
         nodes.forEachIndexed { idx, node ->
             val base = idx * 3
@@ -130,15 +123,14 @@ object FrameSolverEngine {
             dispGlobal[freeDofs[i]] = uFree[i]
         }
 
-        // ردود الأفعال: R = K * u + F_eq_global
+        // ردود الأفعال: R = K_full * u - F_equiv_nodal (حيث F_equiv_nodal = -feGlobal_sum)
         val reactionsGlobal = DoubleArray(dofCount)
         for (r in 0 until dofCount) {
             var ku = 0.0
             for (c in 0 until dofCount) {
                 ku += globalK[r][c] * dispGlobal[c]
             }
-            val feGlobalFromEl = sumElementFixedEndGlobal(elements, elementGeometry, elementFixedEndLocal, nodeIndexMap, r)
-            reactionsGlobal[r] = ku + feGlobalFromEl
+            reactionsGlobal[r] = ku - globalEquivalentLoad[r]
         }
 
         val nodeDispMap = linkedMapOf<Int, DoubleArray>()
@@ -316,6 +308,7 @@ object FrameSolverEngine {
         val n1 = forcesLocal[0]
         val v1 = forcesLocal[1]
         val m1 = forcesLocal[2]
+        val m2 = forcesLocal[5]
         val theta1 = uLocal[2]
         val theta2 = uLocal[5]
 
@@ -324,9 +317,11 @@ object FrameSolverEngine {
             val x = ratio * length
             val axial = -n1 - qAxial * x
             val shear = v1 + qTransverse * x
-            val moment = -m1 + v1 * x + 0.5 * qTransverse * x * x
 
-            // شكل هيرميت التقريبي للانحناء المحلي
+            val endMomentInterp = m1 * (1.0 - ratio) + (-m2) * ratio
+            val parabolicMoment = 0.5 * qTransverse * x * (length - x)
+            val moment = endMomentInterp + parabolicMoment
+
             val xi = x / length
             val h1 = 1 - 3 * xi * xi + 2 * xi * xi * xi
             val h2 = x * (1 - xi) * (1 - xi)
@@ -409,33 +404,6 @@ object FrameSolverEngine {
             res[i] = s
         }
         return res
-    }
-
-    private fun sumElementFixedEndGlobal(
-        elements: List<FrameElement2D>,
-        geomMap: Map<String, ElementGeom>,
-        feLocalMap: Map<String, DoubleArray>,
-        nodeIndexMap: Map<Int, Int>,
-        globalDof: Int
-    ): Double {
-        var total = 0.0
-        for (el in elements) {
-            val geom = geomMap.getValue(el.id)
-            val tMat = transformationMatrix(geom.cosA, geom.sinA)
-            val feGlobal = multiplyTransposeV(tMat, feLocalMap.getValue(el.id))
-            val dofs = intArrayOf(
-                nodeIndexMap.getValue(el.startNodeId) * 3,
-                nodeIndexMap.getValue(el.startNodeId) * 3 + 1,
-                nodeIndexMap.getValue(el.startNodeId) * 3 + 2,
-                nodeIndexMap.getValue(el.endNodeId) * 3,
-                nodeIndexMap.getValue(el.endNodeId) * 3 + 1,
-                nodeIndexMap.getValue(el.endNodeId) * 3 + 2
-            )
-            for (i in 0 until 6) {
-                if (dofs[i] == globalDof) total += feGlobal[i]
-            }
-        }
-        return total
     }
 
     private fun solveLinearSystem(aIn: Array<DoubleArray>, bIn: DoubleArray): DoubleArray {
