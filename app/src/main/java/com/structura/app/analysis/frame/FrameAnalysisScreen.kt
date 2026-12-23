@@ -15,28 +15,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -49,6 +57,8 @@ fun FrameAnalysisScreen(
     val context = LocalContext.current
     val controller = remember { FrameAnalysisController(context) }
     var uiState by remember { mutableStateOf(controller.loadInitialState()) }
+    var showAddNodeDialog by remember { mutableStateOf(false) }
+    var showAddElementDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -95,7 +105,7 @@ fun FrameAnalysisScreen(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("تحليل الإطار المستوي — التطبيق 1") }
+                title = { Text("تحليل الإطار المستوي — Structura") }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -148,6 +158,26 @@ fun FrameAnalysisScreen(
             }
 
             item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showAddNodeDialog = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("+ عقدة جديدة")
+                    }
+                    OutlinedButton(
+                        onClick = { showAddElementDialog = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("+ عنصر جديد")
+                    }
+                }
+            }
+
+            item {
                 OutlinedButton(
                     onClick = {
                         uiState = controller.resetToApp1()
@@ -189,6 +219,13 @@ fun FrameAnalysisScreen(
             if (activeReport != null) {
                 item {
                     SummaryCard(report = activeReport)
+                }
+
+                item {
+                    FrameDiagramsCard(
+                        elements = elementsList,
+                        report = activeReport
+                    )
                 }
 
                 item {
@@ -348,35 +385,80 @@ fun FrameAnalysisScreen(
             }
         }
     }
-}
 
-@Composable
-private fun SummaryCard(report: FrameAnalysisReport) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer
+    if (showAddNodeDialog) {
+        AddNodeDialog(
+            onDismiss = { showAddNodeDialog = false },
+            onConfirm = { label, x, z, ux, uz, ry ->
+                uiState = controller.addNode(
+                    state = uiState,
+                    label = label,
+                    xMeters = x,
+                    zMeters = z,
+                    restrainUx = ux,
+                    restrainUz = uz,
+                    restrainRy = ry
+                )
+                showAddNodeDialog = false
+                scope.launch { snackbarHostState.showSnackbar("تمت إضافة العقدة وتحديث التحليل") }
+            }
         )
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                text = "حالة التحميل: ${report.loadCaseName} (${report.loadCaseId})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "أقصى عزم في الجائز: ${fmt2(report.maxBeamMomentKNm)} kN·m",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                text = "الموقع: x = ${fmt2(report.maxBeamMomentStationM)} m",
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
+    }
+
+    if (showAddElementDialog) {
+        AddElementDialog(
+            nodes = nodesList,
+            onDismiss = { showAddElementDialog = false },
+            onConfirm = { label, startId, endId, role, widthCm, depthCm ->
+                uiState = controller.addElement(
+                    state = uiState,
+                    label = label,
+                    startNodeId = startId,
+                    endNodeId = endId,
+                    role = role,
+                    widthCm = widthCm,
+                    depthCm = depthCm
+                )
+                showAddElementDialog = false
+                scope.launch { snackbarHostState.showSnackbar("تمت إضافة العنصر وتحديث التحليل") }
+            }
+        )
     }
 }
 
-private fun fmt1(v: Double): String = String.format(Locale.US, "%.1f", v)
+@Composable
+private fun AddNodeDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (label: String, x: Double, z: Double, ux: Boolean, uz: Boolean, ry: Boolean) -> Unit
+) {
+    var label by remember { mutableStateOf("") }
+    var xText by remember { mutableStateOf("0.0") }
+    var zText by remember { mutableStateOf("5.0") }
+    var rx by remember { mutableStateOf(false) }
+    var rz by remember { mutableStateOf(false) }
+    var ry by remember { mutableStateOf(false) }
 
-private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة عقدة جديدة") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("اسم العقدة (اختياري)") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = xText,
+                    onValueChange = { xText = it },
+                    label = { Text("X (m)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = zText,
+                    onValueChange = { zText = it },
+                    label = { Text("Z (m)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+             
