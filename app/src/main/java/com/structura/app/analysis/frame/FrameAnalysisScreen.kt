@@ -51,69 +51,55 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FrameAnalysisScreen(
-    modifier: Modifier = Modifier
-) {
+fun FrameAnalysisScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val controller = remember { FrameAnalysisController(context) }
     var uiState by remember { mutableStateOf(controller.loadInitialState()) }
-    var showAddNodeDialog by remember { mutableStateOf(false) }
-    var showAddElementDialog by remember { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
+    var showAddNode by remember { mutableStateOf(false) }
+    var showAddElement by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val createCsvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
-    ) { uri ->
-        if (uri != null) {
-            val (nextState, csv) = controller.exportSelectedCaseCsv(uiState)
-            uiState = nextState
-            if (csv != null) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(csv.toByteArray(Charsets.UTF_8))
-                    }
-                }.onSuccess {
-                    scope.launch { snackbarHostState.showSnackbar("تم حفظ ملف CSV بنجاح") }
-                }.onFailure {
-                    scope.launch { snackbarHostState.showSnackbar("تعذر حفظ الملف: ${it.message}") }
-                }
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val (next, csv) = controller.exportSelectedCaseCsv(uiState)
+        uiState = next
+        if (csv != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+            }.onSuccess {
+                scope.launch { snackbar.showSnackbar("تم حفظ ملف CSV") }
+            }.onFailure {
+                scope.launch { snackbar.showSnackbar("تعذر الحفظ: ${it.message}") }
             }
         }
     }
 
     val activeReport = uiState.reports[uiState.selectedCaseId]
-    val nodesList = uiState.project.nodes
-    val elementsList = uiState.project.elements
-    val loadCasesList = uiState.project.loadCases
-    val primaryMaterial = elementsList.firstOrNull()?.material
-
-    val nodeLabels = remember(nodesList) {
-        nodesList.associate { node -> node.id to node.label }
-    }
-    val designReport = uiState.lastDesignReport ?: activeReport?.let { rep ->
+    val nodes = uiState.project.nodes
+    val elements = uiState.project.elements
+    val loadCases = uiState.project.loadCases
+    val mat = elements.firstOrNull()?.material
+    val nodeLabels = remember(nodes) { nodes.associate { it.id to it.label } }
+    val designReport = uiState.lastDesignReport ?: activeReport?.let {
         FrameDesignEngine.designReport(
-            report = rep,
-            elements = elementsList,
-            fcMPa = primaryMaterial?.fcPrimeMPa ?: 20.0,
-            fyMPa = primaryMaterial?.fyMPa ?: 400.0,
-            fytMPa = primaryMaterial?.fypMPa ?: 240.0
+            it,
+            elements,
+            mat?.fcPrimeMPa ?: 20.0,
+            mat?.fyMPa ?: 400.0,
+            mat?.fypMPa ?: 240.0
         )
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = { Text("تحليل الإطار المستوي — Structura") }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { innerPadding ->
+        topBar = { TopAppBar(title = { Text("تحليل الإطار المستوي — Structura") }) },
+        snackbarHost = { SnackbarHost(snackbar) }
+    ) { pad ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(pad)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -124,7 +110,7 @@ fun FrameAnalysisScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    loadCasesList.forEach { lc ->
+                    loadCases.forEach { lc ->
                         FilterChip(
                             selected = lc.id == uiState.selectedCaseId,
                             onClick = { uiState = controller.selectCase(uiState, lc.id) },
@@ -133,7 +119,6 @@ fun FrameAnalysisScreen(
                     }
                 }
             }
-
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -148,7 +133,7 @@ fun FrameAnalysisScreen(
                     OutlinedButton(
                         onClick = {
                             val caseId = uiState.selectedCaseId.ifBlank { "FRAME" }
-                            createCsvLauncher.launch("structura_frame_${caseId}.csv")
+                            csvLauncher.launch("structura_frame_${caseId}.csv")
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -156,78 +141,56 @@ fun FrameAnalysisScreen(
                     }
                 }
             }
-
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { showAddNodeDialog = true },
+                        onClick = { showAddNode = true },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("+ عقدة جديدة")
                     }
                     OutlinedButton(
-                        onClick = { showAddElementDialog = true },
+                        onClick = { showAddElement = true },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("+ عنصر جديد")
                     }
                 }
             }
-
             item {
                 OutlinedButton(
                     onClick = {
                         uiState = controller.resetToApp1()
-                        scope.launch { snackbarHostState.showSnackbar("تمت استعادة نموذج التطبيق الأول") }
+                        scope.launch { snackbar.showSnackbar("تمت استعادة القالب") }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("استعادة قالب التطبيق الأول (C20 / B1 / C1)")
                 }
             }
-
             item {
-                val fcText = fmt1(primaryMaterial?.fcPrimeMPa ?: 20.0)
-                val fyText = fmt1(primaryMaterial?.fyMPa ?: 400.0)
-                val fytText = fmt1(primaryMaterial?.fypMPa ?: 240.0)
                 Text(
-                    text = "اصطلاح الإشارات: Rz يتبع المحور العالمي Z (موجب للأعلى، سالب للأسفل). التصميم وفق ACI 318 (fc'=$fcText MPa, fy=$fyText MPa, fyt=$fytText MPa).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "اصطلاح الإشارات: Rz للأعلى موجب. ACI 318 (fc'=${fmt1(mat?.fcPrimeMPa ?: 20.0)}, fy=${fmt1(mat?.fyMPa ?: 400.0)}, fyt=${fmt1(mat?.fypMPa ?: 240.0)} MPa)",
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
-
-            if (uiState.errorMessage != null) {
+                        uiState.errorMessage?.let { err ->
                 item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
-                        )
-                    ) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                         Text(
-                            text = uiState.errorMessage.orEmpty(),
+                            text = err,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
             }
-
             if (activeReport != null) {
-                item {
-                    SummaryCard(report = activeReport)
-                }
-
-                item {
-                    FrameDiagramsCard(
-                        elements = elementsList,
-                        report = activeReport
-                    )
-                }
-
+                item { SummaryCard(activeReport) }
+                item { FrameDiagramsCard(elements = elements, report = activeReport) }
                 item {
                     Text(
                         text = "ردود أفعال المساند",
@@ -235,23 +198,17 @@ fun FrameAnalysisScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-
-                items(activeReport.supportReactions.entries.toList(), key = { entry -> entry.key }) { entry ->
-                    val nodeId = entry.key
-                    val rxn = entry.value
-                    val label = nodeLabels[nodeId] ?: "Node $nodeId"
+                items(activeReport.supportReactions.entries.toList(), key = { it.key }) { (id, rxn) ->
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Text(text = "$label (#$nodeId)", fontWeight = FontWeight.Medium)
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("${nodeLabels[id] ?: "Node $id"} (#$id)", fontWeight = FontWeight.Medium)
                             Text(
-                                text = "Rx = ${fmt2(rxn[0])} kN  |  Rz = ${fmt2(rxn[1])} kN  |  My = ${fmt2(rxn[2])} kN·m",
+                                text = "Rx=${fmt2(rxn[0])} | Rz=${fmt2(rxn[1])} | My=${fmt2(rxn[2])} kN·m",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
                     }
                 }
-
                 item {
                     Text(
                         text = "ملخص العناصر الداخلية",
@@ -259,94 +216,73 @@ fun FrameAnalysisScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-
-                items(elementsList, key = { el -> el.id }) { el ->
-                    val res = activeReport.elementResults[el.id]
-                    if (res != null) {
+                items(elements, key = { it.id }) { el ->
+                    activeReport.elementResults[el.id]?.let { res ->
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
                                     text = "${el.label} (${el.section.name} ${el.section.widthCm.toInt()}×${el.section.depthCm.toInt()} cm)",
                                     fontWeight = FontWeight.Medium
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Max |M| = ${fmt2(res.maxMomentAbsKNm)} kN·m  |  Max |V| = ${fmt2(res.maxShearAbsKNm)} kN",
+                                    text = "Max |M|=${fmt2(res.maxMomentAbsKNm)} kN·m | Max |V|=${fmt2(res.maxShearAbsKNm)} kN",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                         }
                     }
                 }
-
                 if (designReport != null) {
                     item {
                         Text(
-                            text = "التصميم والتدقيق الإنشائي (${designReport.loadCaseId})",
+                            text = "التصميم والتدقيق (${designReport.loadCaseId})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-
-                    items(designReport.beamDesigns, key = { beam -> "beam_${beam.elementId}" }) { beam ->
-                        val container = if (beam.shearOk) {
+                    items(designReport.beamDesigns, key = { "b_${it.elementId}" }) { b ->
+                        val containerColor = if (b.shearOk) {
                             MaterialTheme.colorScheme.surfaceVariant
                         } else {
                             MaterialTheme.colorScheme.errorContainer
                         }
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = container)
+                            colors = CardDefaults.cardColors(containerColor = containerColor)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
+                                Text("جائز ${b.label}", fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = "جائز ${beam.label} — تسليح وكانات",
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "عزم علوي: ${fmt2(beam.topMomentKNm)} kN·m  |  عزم سفلي: ${fmt2(beam.bottomMomentKNm)} kN·m",
+                                    text = "M_top=${fmt2(b.topMomentKNm)} | M_bot=${fmt2(b.bottomMomentKNm)} kN·m | V=${fmt2(b.maxShearKN)} kN",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
-                                Text(
-                                    text = "قص أقصى: ${fmt2(beam.maxShearKN)} kN  |  ${beam.notes}",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
+                                Text(b.notes, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
-
-                    items(designReport.columnDesigns, key = { col -> "col_${col.elementId}" }) { col ->
-                        val container = if (col.isSafe) {
+                    items(designReport.columnDesigns, key = { "c_${it.elementId}" }) { c ->
+                        val containerColor = if (c.isSafe) {
                             MaterialTheme.colorScheme.surfaceVariant
                         } else {
                             MaterialTheme.colorScheme.errorContainer
                         }
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = container)
+                            colors = CardDefaults.cardColors(containerColor = containerColor)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
+                                Text("عمود ${c.label} — ${if (c.isSafe) "آمن" else "تنبيه"}", fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = "عمود ${col.label} — ${if (col.isSafe) "آمن مبدئياً" else "تنبيه إنشائي"}",
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "N = ${fmt2(col.axialKN)} kN  |  M = ${fmt2(col.momentKNm)} kN·m  |  e = ${fmt1(col.eccentricityMm)} mm",
+                                    text = "N=${fmt2(c.axialKN)} kN | M=${fmt2(c.momentKNm)} kN·m | e=${fmt1(c.eccentricityMm)} mm",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
-                                Text(
-                                    text = col.notes,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
+                                Text(c.notes, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
                 }
             }
-
-            if (!uiState.lastCsvPreview.isNullOrBlank()) {
+            uiState.lastCsvPreview?.takeIf { it.isNotBlank() }?.let { csv ->
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp)) {
@@ -354,20 +290,14 @@ fun FrameAnalysisScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = "معاينة آخر CSV",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Text("معاينة آخر CSV", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 OutlinedButton(
                                     onClick = {
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/csv"
-                                            putExtra(Intent.EXTRA_TEXT, uiState.lastCsvPreview)
+                                            putExtra(Intent.EXTRA_TEXT, csv)
                                         }
-                                        context.startActivity(
-                                            Intent.createChooser(shareIntent, "مشاركة نتائج CSV")
-                                        )
+                                        context.startActivity(Intent.createChooser(intent, "مشاركة CSV"))
                                     }
                                 ) {
                                     Text("مشاركة")
@@ -375,7 +305,7 @@ fun FrameAnalysisScreen(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = uiState.lastCsvPreview.orEmpty().take(900),
+                                text = csv.take(900),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -386,58 +316,32 @@ fun FrameAnalysisScreen(
         }
     }
 
-    if (showAddNodeDialog) {
-        AddNodeDialog(
-            onDismiss = { showAddNodeDialog = false },
-            onConfirm = { label, x, z, ux, uz, ry ->
-                uiState = controller.addNode(
-                    state = uiState,
-                    label = label,
-                    xMeters = x,
-                    zMeters = z,
-                    restrainUx = ux,
-                    restrainUz = uz,
-                    restrainRy = ry
-                )
-                showAddNodeDialog = false
-                scope.launch { snackbarHostState.showSnackbar("تمت إضافة العقدة وتحديث التحليل") }
-            }
-        )
+    if (showAddNode) {
+        AddNodeDialog(onDismiss = { showAddNode = false }) { label, x, z, ux, uz, ry ->
+            uiState = controller.addNode(uiState, label, x, z, ux, uz, ry)
+            showAddNode = false
+            scope.launch { snackbar.showSnackbar("تمت إضافة العقدة") }
+        }
     }
-
-    if (showAddElementDialog) {
-        AddElementDialog(
-            nodes = nodesList,
-            onDismiss = { showAddElementDialog = false },
-            onConfirm = { label, startId, endId, role, widthCm, depthCm ->
-                uiState = controller.addElement(
-                    state = uiState,
-                    label = label,
-                    startNodeId = startId,
-                    endNodeId = endId,
-                    role = role,
-                    widthCm = widthCm,
-                    depthCm = depthCm
-                )
-                showAddElementDialog = false
-                scope.launch { snackbarHostState.showSnackbar("تمت إضافة العنصر وتحديث التحليل") }
-            }
-        )
+    if (showAddElement) {
+        AddElementDialog(nodes = nodes, onDismiss = { showAddElement = false }) { label, sId, eId, role, w, h ->
+            uiState = controller.addElement(uiState, label, sId, eId, role, w, h)
+            showAddElement = false
+            scope.launch { snackbar.showSnackbar("تمت إضافة العنصر") }
+        }
     }
 }
-
 @Composable
 private fun AddNodeDialog(
     onDismiss: () -> Unit,
-    onConfirm: (label: String, x: Double, z: Double, ux: Boolean, uz: Boolean, ry: Boolean) -> Unit
+    onConfirm: (String, Double, Double, Boolean, Boolean, Boolean) -> Unit
 ) {
     var label by remember { mutableStateOf("") }
-    var xText by remember { mutableStateOf("0.0") }
-    var zText by remember { mutableStateOf("5.0") }
+    var x by remember { mutableStateOf("0.0") }
+    var z by remember { mutableStateOf("5.0") }
     var rx by remember { mutableStateOf(false) }
     var rz by remember { mutableStateOf(false) }
     var ry by remember { mutableStateOf(false) }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("إضافة عقدة جديدة") },
@@ -446,27 +350,24 @@ private fun AddNodeDialog(
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("اسم العقدة (اختياري)") },
+                    label = { Text("الاسم") },
                     singleLine = true
                 )
                 OutlinedTextField(
-                    value = xText,
-                    onValueChange = { xText = it },
+                    value = x,
+                    onValueChange = { x = it },
                     label = { Text("X (m)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
                 )
-                                OutlinedTextField(
-                    value = zText,
-                    onValueChange = { zText = it },
+                OutlinedTextField(
+                    value = z,
+                    onValueChange = { z = it },
                     label = { Text("Z (m)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = rx, onCheckedChange = { rx = it })
                     Text("Ux")
                     Checkbox(checked = rz, onCheckedChange = { rz = it })
@@ -479,16 +380,133 @@ private fun AddNodeDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val x = xText.toDoubleOrNull() ?: 0.0
-                    val z = zText.toDoubleOrNull() ?: 0.0
-                    onConfirm(label, x, z, rx, rz, ry)
+                    onConfirm(label, x.toDoubleOrNull() ?: 0.0, z.toDoubleOrNull() ?: 0.0, rx, rz, ry)
                 }
             ) {
                 Text("إضافة")
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
 }
+@Composable
+private fun AddElementDialog(
+    nodes: List<FrameNode2D>,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Int, Int, FrameElementRole, Double, Double) -> Unit
+) {
+    var label by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf(FrameElementRole.BEAM) }
+    var w by remember { mutableStateOf("30") }
+    var h by remember { mutableStateOf("60") }
+    var startId by remember(nodes) { mutableIntStateOf(nodes.firstOrNull()?.id ?: 1) }
+    var endId by remember(nodes) { mutableIntStateOf(nodes.getOrNull(1)?.id ?: nodes.firstOrNull()?.id ?: 2) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة عنصر جديد") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("الاسم") },
+                    singleLine = true
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = role == FrameElementRole.BEAM,
+                        onClick = { role = FrameElementRole.BEAM },
+                        label = { Text("BEAM") }
+                    )
+                    FilterChip(
+                        selected = role == FrameElementRole.COLUMN,
+                        onClick = { role = FrameElementRole.COLUMN },
+                        label = { Text("COLUMN") }
+                    )
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    nodes.forEach { n ->
+                        FilterChip(
+                            selected = startId == n.id,
+                            onClick = { startId = n.id },
+                            label = { Text("S:${n.label}") }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    nodes.forEach { n ->
+                        FilterChip(
+                            selected = endId == n.id,
+                            onClick = { endId = n.id },
+                            label = { Text("E:${n.label}") }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = w,
+                        onValueChange = { w = it },
+                        label = { Text("b (cm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = h,
+                        onValueChange = { h = it },
+                        label = { Text("h (cm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onConfirm(
+                        label,
+                        startId,
+                        endId,
+                        role,
+                        w.toDoubleOrNull()?.coerceAtLeast(10.0) ?: 30.0,
+                        h.toDoubleOrNull()?.coerceAtLeast(10.0) ?: 60.0
+                    )
+                }
+            ) {
+                Text("إضافة")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun SummaryCard(report: FrameAnalysisReport) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "حالة التحميل: ${report.loadCaseName} (${report.loadCaseId})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "أقصى عزم في الجائز: ${fmt2(report.maxBeamMomentKNm)} kN·m عند x = ${fmt2(report.maxBeamMomentStationM)} m",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+private fun fmt1(v: Double): String = String.format(Locale.US, "%.1f", v)
+private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
