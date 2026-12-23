@@ -179,7 +179,7 @@ fun FrameGeometryCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
-                        text = "L=${fmt2(spanX)}m \vert{} H=${fmt2(heightZ)}m",
+                        text = "L=${fmt2(spanX)}m | H=${fmt2(heightZ)}m",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
