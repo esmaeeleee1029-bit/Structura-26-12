@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,13 +42,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -177,7 +182,7 @@ fun FrameAnalysisScreen(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-                        uiState.errorMessage?.let { err ->
+            uiState.errorMessage?.let { err ->
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                         Text(
@@ -202,14 +207,17 @@ fun FrameAnalysisScreen(modifier: Modifier = Modifier) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("${nodeLabels[id] ?: "Node $id"} (#$id)", fontWeight = FontWeight.Medium)
-                            Text(
-                                text = "Rx=${fmt2(rxn[0])} | Rz=${fmt2(rxn[1])} | My=${fmt2(rxn[2])} kN·m",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = "Rx=${fmt2(rxn[0])} | Rz=${fmt2(rxn[1])} | My=${fmt2(rxn[2])} kN·m",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
                         }
                     }
                 }
-                item {
+                item { EquilibriumCheckCard(reactions = activeReport.supportReactions) }
+                                item {
                     Text(
                         text = "ملخص العناصر الداخلية",
                         style = MaterialTheme.typography.titleMedium,
@@ -224,10 +232,12 @@ fun FrameAnalysisScreen(modifier: Modifier = Modifier) {
                                     text = "${el.label} (${el.section.name} ${el.section.widthCm.toInt()}×${el.section.depthCm.toInt()} cm)",
                                     fontWeight = FontWeight.Medium
                                 )
-                                Text(
-                                    text = "Max |M|=${fmt2(res.maxMomentAbsKNm)} kN·m | Max |V|=${fmt2(res.maxShearAbsKNm)} kN",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = "Max |M|=${fmt2(res.maxMomentAbsKNm)} kN·m | Max |V|=${fmt2(res.maxShearAbsKNm)} kN",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
                             }
                         }
                     }
@@ -252,10 +262,12 @@ fun FrameAnalysisScreen(modifier: Modifier = Modifier) {
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text("جائز ${b.label}", fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = "M_top=${fmt2(b.topMomentKNm)} | M_bot=${fmt2(b.bottomMomentKNm)} kN·m | V=${fmt2(b.maxShearKN)} kN",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = "M_top=${fmt2(b.topMomentKNm)} | M_bot=${fmt2(b.bottomMomentKNm)} kN·m | V=${fmt2(b.maxShearKN)} kN",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
                                 Text(b.notes, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
@@ -272,10 +284,12 @@ fun FrameAnalysisScreen(modifier: Modifier = Modifier) {
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text("عمود ${c.label} — ${if (c.isSafe) "آمن" else "تنبيه"}", fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = "N=${fmt2(c.axialKN)} kN | M=${fmt2(c.momentKNm)} kN·m | e=${fmt1(c.eccentricityMm)} mm",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = "N=${fmt2(c.axialKN)} kN | M=${fmt2(c.momentKNm)} kN·m | e=${fmt1(c.eccentricityMm)} mm",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
                                 Text(c.notes, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
@@ -347,48 +361,25 @@ private fun AddNodeDialog(
         title = { Text("إضافة عقدة جديدة") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("الاسم") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = x,
-                    onValueChange = { x = it },
-                    label = { Text("X (m)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = z,
-                    onValueChange = { z = it },
-                    label = { Text("Z (m)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true
-                )
+                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("الاسم") }, singleLine = true)
+                OutlinedTextField(value = x, onValueChange = { x = it }, label = { Text("X (m)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                OutlinedTextField(value = z, onValueChange = { z = it }, label = { Text("Z (m)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = rx, onCheckedChange = { rx = it })
-                    Text("Ux")
-                    Checkbox(checked = rz, onCheckedChange = { rz = it })
-                    Text("Uz")
-                    Checkbox(checked = ry, onCheckedChange = { ry = it })
-                    Text("Ry")
+                    Checkbox(checked = rx, onCheckedChange = { rx = it }); Text("Ux")
+                    Checkbox(checked = rz, onCheckedChange = { rz = it }); Text("Uz")
+                    Checkbox(checked = ry, onCheckedChange = { ry = it }); Text("Ry")
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    onConfirm(label, x.toDoubleOrNull() ?: 0.0, z.toDoubleOrNull() ?: 0.0, rx, rz, ry)
-                }
-            ) {
+            Button(onClick = { onConfirm(label, x.toDoubleOrNull() ?: 0.0, z.toDoubleOrNull() ?: 0.0, rx, rz, ry) }) {
                 Text("إضافة")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
 }
+
 @Composable
 private fun AddElementDialog(
     nodes: List<FrameNode2D>,
@@ -406,65 +397,20 @@ private fun AddElementDialog(
         title = { Text("إضافة عنصر جديد") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("الاسم") },
-                    singleLine = true
-                )
+                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("الاسم") }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = role == FrameElementRole.BEAM,
-                        onClick = { role = FrameElementRole.BEAM },
-                        label = { Text("BEAM") }
-                    )
-                    FilterChip(
-                        selected = role == FrameElementRole.COLUMN,
-                        onClick = { role = FrameElementRole.COLUMN },
-                        label = { Text("COLUMN") }
-                    )
+                    FilterChip(selected = role == FrameElementRole.BEAM, onClick = { role = FrameElementRole.BEAM }, label = { Text("BEAM") })
+                    FilterChip(selected = role == FrameElementRole.COLUMN, onClick = { role = FrameElementRole.COLUMN }, label = { Text("COLUMN") })
                 }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    nodes.forEach { n ->
-                        FilterChip(
-                            selected = startId == n.id,
-                            onClick = { startId = n.id },
-                            label = { Text("S:${n.label}") }
-                        )
-                    }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    nodes.forEach { n -> FilterChip(selected = startId == n.id, onClick = { startId = n.id }, label = { Text("S:${n.label}") }) }
                 }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    nodes.forEach { n ->
-                        FilterChip(
-                            selected = endId == n.id,
-                            onClick = { endId = n.id },
-                            label = { Text("E:${n.label}") }
-                        )
-                    }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    nodes.forEach { n -> FilterChip(selected = endId == n.id, onClick = { endId = n.id }, label = { Text("E:${n.label}") }) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = w,
-                        onValueChange = { w = it },
-                        label = { Text("b (cm)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = h,
-                        onValueChange = { h = it },
-                        label = { Text("h (cm)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                    OutlinedTextField(value = w, onValueChange = { w = it }, label = { Text("b (cm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = h, onValueChange = { h = it }, label = { Text("h (cm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
                 }
             }
         },
@@ -500,10 +446,53 @@ private fun SummaryCard(report: FrameAnalysisReport) {
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "أقصى عزم في الجائز: ${fmt2(report.maxBeamMomentKNm)} kN·m عند x = ${fmt2(report.maxBeamMomentStationM)} m",
+                text = "أقصى عزم في الجائز:",
                 style = MaterialTheme.typography.bodyMedium
             )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = "M_max = ${fmt2(report.maxBeamMomentKNm)} kN·m   @   x = ${fmt2(report.maxBeamMomentStationM)} m",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EquilibriumCheckCard(
+    reactions: Map<Int, DoubleArray>,
+    modifier: Modifier = Modifier
+) {
+    val sumRx = reactions.values.sumOf { it.getOrElse(0) { 0.0 } }
+    val sumRz = reactions.values.sumOf { it.getOrElse(1) { 0.0 } }
+    val isBalancedX = abs(sumRx) < 1e-2
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isBalancedX) Color(0xFFE8F5E9) else Color(0xFFFFEBEE)
+        )
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = if (isBalancedX) "فحص الاتزان الأفقي: متزن ✓" else "فحص الاتزان الأفقي: راجع الأحمال/المساند",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (isBalancedX) Color(0xFF2E7D32) else Color(0xFFC62828)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = "ΣRx = ${fmt2(sumRx)} kN   |   ΣRz = ${fmt2(sumRz)} kN",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.DarkGray
+                )
+            }
         }
     }
 }
