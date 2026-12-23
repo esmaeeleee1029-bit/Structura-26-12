@@ -194,6 +194,13 @@ fun FrameAnalysisScreen(modifier: Modifier = Modifier) {
                 }
             }
             if (activeReport != null) {
+                item {
+                    FrameGeometryCard(
+                        nodes = nodes,
+                        elements = elements,
+                        selectedElementId = elements.firstOrNull { it.id == "B1-AB" || it.id == "BEAM_AB" }?.id
+                    )
+                }
                 item { SummaryCard(activeReport) }
                 item { FrameDiagramsCard(elements = elements, report = activeReport) }
                 item {
