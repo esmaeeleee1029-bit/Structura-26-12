@@ -123,6 +123,12 @@ fun FrameGeometryCard(
             color = android.graphics.Color.rgb(21, 101, 192)
         }
     }
+    val beamLabelBgPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.argb(225, 243, 237, 247)
+        }
+    }
 
     Card(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -155,7 +161,7 @@ fun FrameGeometryCard(
             ) {
                 val padLeft = 74.dp.toPx()
                 val padRight = 74.dp.toPx()
-                val padTop = 32.dp.toPx()
+                val padTop = 40.dp.toPx()
                 val padBottom = 56.dp.toPx()
 
                 val drawW = max(1f, size.width - padLeft - padRight)
@@ -175,7 +181,6 @@ fun FrameGeometryCard(
 
                 val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
 
-                // خط أبعاد الارتفاع الكلي (يسار)
                 val dimX = offsetX - 24.dp.toPx()
                 drawLine(
                     color = Color.Gray.copy(alpha = 0.60f),
@@ -198,7 +203,6 @@ fun FrameGeometryCard(
                     pathEffect = dash
                 )
 
-                // خط أبعاد العرض الكلي (أسفل)
                 val dimY = offsetY + usedH + 34.dp.toPx()
                 drawLine(
                     color = Color.Gray.copy(alpha = 0.60f),
@@ -207,7 +211,6 @@ fun FrameGeometryCard(
                     strokeWidth = 2f
                 )
 
-                // رسم العناصر وأطوالها
                 elements.forEach { el ->
                     val n1 = nodeById[el.startNodeId] ?: return@forEach
                     val n2 = nodeById[el.endNodeId] ?: return@forEach
@@ -242,8 +245,25 @@ fun FrameGeometryCard(
 
                     drawContext.canvas.nativeCanvas.apply {
                         if (isBeam) {
-                            dimPaint.textAlign = Paint.Align.CENTER
-                            drawText("${el.label} (${fmt2(lengthM)}m)", mid.x, mid.y - 20f, dimPaint)
+                            val beamLabelPaint = Paint(dimPaint).apply {
+                                textSize = 22f
+                                textAlign = Paint.Align.CENTER
+                            }
+                            val labelText = "${el.label} (${fmt2(lengthM)}m)"
+                            val textW = beamLabelPaint.measureText(labelText)
+                            val centerLabelX = ((p1.x + p2.x) / 2f).coerceIn(
+                                padLeft + textW / 2f,
+                                size.width - padRight - textW / 2f
+                            )
+                            val labelY = min(p1.y, p2.y) - 26f
+                            drawRect(
+                                centerLabelX - textW / 2f - 6f,
+                                labelY - 22f,
+                                centerLabelX + textW / 2f + 6f,
+                                labelY + 6f,
+                                beamLabelBgPaint
+                            )
+                            drawText(labelText, centerLabelX, labelY, beamLabelPaint)
                         } else if (isLeftSide) {
                             dimPaint.textAlign = Paint.Align.LEFT
                             drawText("${el.label} ${fmt2(lengthM)}m", mid.x + 14f, mid.y, dimPaint)
@@ -254,7 +274,6 @@ fun FrameGeometryCard(
                     }
                 }
 
-                // رسم المساند
                 nodes.forEach { n ->
                     val p = toScreen(n.nodeX(), n.nodeZ())
                     val ux = n.boolProp("getRestraintUx", "getUx", "getFixedX", "getRestrainedX")
@@ -278,7 +297,6 @@ fun FrameGeometryCard(
                     }
                 }
 
-                // رسم العقد وتسمياتها
                 nodes.forEachIndexed { index, n ->
                     val p = toScreen(n.nodeX(), n.nodeZ())
                     drawCircle(color = Color.White, radius = 8f, center = p)
@@ -292,7 +310,6 @@ fun FrameGeometryCard(
                     }
                 }
 
-                // نصوص الأبعاد الكلية
                 drawContext.canvas.nativeCanvas.apply {
                     dimPaint.textAlign = Paint.Align.CENTER
                     drawText("L=${fmt2(spanX)} m", offsetX + usedW / 2f, dimY + 22f, dimPaint)
