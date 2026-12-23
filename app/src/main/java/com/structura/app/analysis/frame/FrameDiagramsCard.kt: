@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.max
 
 @Composable
@@ -81,8 +80,8 @@ fun FrameDiagramsCard(
                 return@Column
             }
 
-            val maxV = stations.maxOf { abs(it.shearKN) }
-            val maxM = stations.maxOf { abs(it.momentKNm) }
+            val maxV = stations.maxOf { kotlin.math.abs(it.shearKN) }
+            val maxM = stations.maxOf { kotlin.math.abs(it.momentKNm) }
 
             Spacer(modifier = Modifier.height(12.dp))
             Text(
@@ -114,6 +113,7 @@ fun FrameDiagramsCard(
         }
     }
 }
+
 @Composable
 private fun ForceDiagramCanvas(
     stations: List<ElementStationForce>,
@@ -121,7 +121,7 @@ private fun ForceDiagramCanvas(
     strokeColor: Color,
     fillColor: Color
 ) {
-    val maxAbs = max(1e-6, stations.maxOf { abs(valueSelector(it)) })
+    val maxAbs = max(1e-6, stations.maxOf { kotlin.math.abs(valueSelector(it)) })
     val totalLen = max(1e-6, stations.last().distanceMeters - stations.first().distanceMeters)
 
     Canvas(
@@ -134,6 +134,7 @@ private fun ForceDiagramCanvas(
         val midY = size.height / 2f
         val scaleY = (size.height * 0.42f) / maxAbs.toFloat()
 
+        // خط الأساس (العنصر)
         drawLine(
             color = Color.Gray.copy(alpha = 0.7f),
             start = Offset(padH, midY),
