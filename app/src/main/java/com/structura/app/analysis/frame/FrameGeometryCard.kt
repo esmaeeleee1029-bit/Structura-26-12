@@ -429,30 +429,3 @@ fun FrameGeometryCard(
 }
 
 private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
-var selectedElementId by remember(elements) {
-    mutableStateOf(
-        elements.firstOrNull { it.id == "B1-AB" || it.id == "BEAM_AB" }?.id
-            ?: elements.firstOrNull()?.id
-    )
-}
-
-if (activeReport != null) {
-    item {
-        FrameGeometryCard(
-            nodes = nodes,
-            elements = elements,
-            selectedElementId = selectedElementId,
-            onSelectElement = { selectedElementId = it },
-            report = activeReport
-        )
-    }
-    item { SummaryCard(activeReport) }
-    item {
-        FrameDiagramsCard(
-            elements = elements,
-            report = activeReport,
-            selectedElementId = selectedElementId,
-            onSelectElement = { selectedElementId = it }
-        )
-    }
-}
