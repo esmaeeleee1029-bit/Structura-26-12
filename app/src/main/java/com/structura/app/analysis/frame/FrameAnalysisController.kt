@@ -38,6 +38,83 @@ class FrameAnalysisController(
         )
     }
 
+    fun addNode(
+        state: FrameAnalysisUiState,
+        label: String,
+        xMeters: Double,
+        zMeters: Double,
+        restrainUx: Boolean = false,
+        restrainUz: Boolean = false,
+        restrainRy: Boolean = false
+    ): FrameAnalysisUiState {
+        val nextId = (state.project.nodes.maxOfOrNull { it.id } ?: 0) + 1
+        val cleanLabel = label.trim().ifBlank { "N$nextId" }
+        val newNode = FrameNode2D(
+            id = nextId,
+            label = cleanLabel,
+            xMeters = xMeters,
+            zMeters = zMeters,
+            restrainUx = restrainUx,
+            restrainUz = restrainUz,
+            restrainRy = restrainRy
+        )
+        val updatedProject = state.project.copy(
+            nodes = state.project.nodes + newNode
+        )
+        return runAnalysis(state.copy(project = updatedProject, errorMessage = null))
+    }
+
+    fun addElement(
+        state: FrameAnalysisUiState,
+        label: String,
+        startNodeId: Int,
+        endNodeId: Int,
+        role: FrameElementRole,
+        widthCm: Double,
+        depthCm: Double,
+        outputStations: Int = if (role == FrameElementRole.BEAM) 140 else 50
+    ): FrameAnalysisUiState {
+        if (startNodeId == endNodeId) {
+            return state.copy(errorMessage = "عقدة البداية والنهاية يجب أن تكونا مختلفتين")
+        }
+        val nodesById = state.project.nodes.associateBy { it.id }
+        if (nodesById[startNodeId] == null || nodesById[endNodeId] == null) {
+            return state.copy(errorMessage = "تأكد من اختيار عقدتي بداية ونهاية صحيحتين")
+        }
+
+        val baseMaterial = state.project.elements.firstOrNull()?.material
+            ?: FrameMaterial2D("C20", 20.0, 400.0, 240.0, 25.0)
+
+        val index = state.project.elements.size + 1
+        val prefix = if (role == FrameElementRole.BEAM) "BEAM" else "COL"
+        val id = "${prefix}_${startNodeId}_${endNodeId}_$index"
+        val cleanLabel = label.trim().ifBlank {
+            if (role == FrameElementRole.BEAM) "B$index" else "C$index"
+        }
+
+        val section = FrameSection2D(
+            name = if (role == FrameElementRole.BEAM) "B$index" else "C$index",
+            widthCm = widthCm,
+            depthCm = depthCm,
+            role = role
+        )
+
+        val newElement = FrameElement2D(
+            id = id,
+            label = cleanLabel,
+            startNodeId = startNodeId,
+            endNodeId = endNodeId,
+            section = section,
+            material = baseMaterial,
+            outputStations = outputStations.coerceAtLeast(10)
+        )
+
+        val updatedProject = state.project.copy(
+            elements = state.project.elements + newElement
+        )
+        return runAnalysis(state.copy(project = updatedProject, errorMessage = null))
+    }
+
     fun runAnalysis(state: FrameAnalysisUiState): FrameAnalysisUiState {
         return runCatching {
             val reports = FrameSolverEngine.solveAll(
