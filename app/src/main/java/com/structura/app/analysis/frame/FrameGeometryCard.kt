@@ -151,12 +151,12 @@ fun FrameGeometryCard(
                         Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(230.dp)
+                    .height(250.dp)
             ) {
-                val padLeft = 56.dp.toPx()
-                val padRight = 28.dp.toPx()
-                val padTop = 26.dp.toPx()
-                val padBottom = 46.dp.toPx()
+                val padLeft = 74.dp.toPx()
+                val padRight = 74.dp.toPx()
+                val padTop = 32.dp.toPx()
+                val padBottom = 56.dp.toPx()
 
                 val drawW = max(1f, size.width - padLeft - padRight)
                 val drawH = max(1f, size.height - padTop - padBottom)
@@ -175,9 +175,10 @@ fun FrameGeometryCard(
 
                 val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
 
-                val dimX = offsetX - 28.dp.toPx()
+                // خط أبعاد الارتفاع الكلي (يسار)
+                val dimX = offsetX - 24.dp.toPx()
                 drawLine(
-                    color = Color.Gray.copy(alpha = 0.55f),
+                    color = Color.Gray.copy(alpha = 0.60f),
                     start = Offset(dimX, offsetY),
                     end = Offset(dimX, offsetY + usedH),
                     strokeWidth = 2f
@@ -197,14 +198,16 @@ fun FrameGeometryCard(
                     pathEffect = dash
                 )
 
-                val dimY = offsetY + usedH + 26.dp.toPx()
+                // خط أبعاد العرض الكلي (أسفل)
+                val dimY = offsetY + usedH + 34.dp.toPx()
                 drawLine(
-                    color = Color.Gray.copy(alpha = 0.55f),
+                    color = Color.Gray.copy(alpha = 0.60f),
                     start = Offset(offsetX, dimY),
                     end = Offset(offsetX + usedW, dimY),
                     strokeWidth = 2f
                 )
 
+                // رسم العناصر وأطوالها
                 elements.forEach { el ->
                     val n1 = nodeById[el.startNodeId] ?: return@forEach
                     val n2 = nodeById[el.endNodeId] ?: return@forEach
@@ -234,17 +237,24 @@ fun FrameGeometryCard(
 
                     val lengthM = hypot(x2 - x1, z2 - z1)
                     val mid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
+                    val centerX = offsetX + usedW / 2f
+                    val isLeftSide = mid.x <= centerX
 
                     drawContext.canvas.nativeCanvas.apply {
-                        dimPaint.textAlign = Paint.Align.CENTER
                         if (isBeam) {
-                            drawText("${el.label} (${fmt2(lengthM)}m)", mid.x, mid.y - 12f, dimPaint)
+                            dimPaint.textAlign = Paint.Align.CENTER
+                            drawText("${el.label} (${fmt2(lengthM)}m)", mid.x, mid.y - 20f, dimPaint)
+                        } else if (isLeftSide) {
+                            dimPaint.textAlign = Paint.Align.LEFT
+                            drawText("${el.label} ${fmt2(lengthM)}m", mid.x + 14f, mid.y, dimPaint)
                         } else {
-                            drawText("${el.label} ${fmt2(lengthM)}m", mid.x + 46f, mid.y, dimPaint)
+                            dimPaint.textAlign = Paint.Align.LEFT
+                            drawText("${el.label} ${fmt2(lengthM)}m", p2.x.coerceAtLeast(p1.x) + 14f, mid.y, dimPaint)
                         }
                     }
                 }
 
+                // رسم المساند
                 nodes.forEach { n ->
                     val p = toScreen(n.nodeX(), n.nodeZ())
                     val ux = n.boolProp("getRestraintUx", "getUx", "getFixedX", "getRestrainedX")
@@ -254,35 +264,38 @@ fun FrameGeometryCard(
                     if (ux && uz && ry) {
                         drawRect(
                             color = Color.DarkGray,
-                            topLeft = Offset(p.x - 14f, p.y),
-                            size = Size(28f, 10f)
+                            topLeft = Offset(p.x - 16f, p.y + 8f),
+                            size = Size(32f, 10f)
                         )
                     } else if (ux && uz) {
                         val tri = Path().apply {
-                            moveTo(p.x, p.y)
-                            lineTo(p.x - 12f, p.y + 16f)
-                            lineTo(p.x + 12f, p.y + 16f)
+                            moveTo(p.x, p.y + 8f)
+                            lineTo(p.x - 13f, p.y + 24f)
+                            lineTo(p.x + 13f, p.y + 24f)
                             close()
                         }
                         drawPath(tri, color = Color.DarkGray)
                     }
                 }
 
+                // رسم العقد وتسمياتها
                 nodes.forEachIndexed { index, n ->
                     val p = toScreen(n.nodeX(), n.nodeZ())
                     drawCircle(color = Color.White, radius = 8f, center = p)
                     drawCircle(color = Color.Black, radius = 8f, center = p, style = Stroke(width = 3f))
 
-                    val labelOffsetY = if (index % 2 == 0) -16f else 28f
+                    val isTop = n.nodeZ() >= (minZ + maxZ) / 2.0
+                    val labelY = if (isTop) p.y - 16f else p.y + 42f + (if (index % 2 == 0) 0f else 12f)
                     drawContext.canvas.nativeCanvas.apply {
                         textPaint.textAlign = Paint.Align.CENTER
-                        drawText(n.label, p.x, p.y + labelOffsetY, textPaint)
+                        drawText(n.label, p.x, labelY, textPaint)
                     }
                 }
 
+                // نصوص الأبعاد الكلية
                 drawContext.canvas.nativeCanvas.apply {
                     dimPaint.textAlign = Paint.Align.CENTER
-                    drawText("L=${fmt2(spanX)} m", offsetX + usedW / 2f, dimY + 24f, dimPaint)
+                    drawText("L=${fmt2(spanX)} m", offsetX + usedW / 2f, dimY + 22f, dimPaint)
 
                     dimPaint.textAlign = Paint.Align.RIGHT
                     drawText("H=${fmt2(heightZ)}m", dimX - 6f, offsetY + usedH / 2f, dimPaint)
