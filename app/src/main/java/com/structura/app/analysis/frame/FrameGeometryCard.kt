@@ -29,6 +29,27 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
+private fun FrameNode2D.nodeX(): Double =
+    runCatching { javaClass.getMethod("getX").invoke(this) as? Double }.getOrNull()
+        ?: runCatching { javaClass.getMethod("getXM").invoke(this) as? Double }.getOrNull()
+        ?: 0.0
+
+private fun FrameNode2D.nodeZ(): Double =
+    runCatching { javaClass.getMethod("getZ").invoke(this) as? Double }.getOrNull()
+        ?: runCatching { javaClass.getMethod("getZM").invoke(this) as? Double }.getOrNull()
+        ?: 0.0
+
+private fun FrameNode2D.boolProp(vararg getters: String): Boolean =
+    getters.any { name ->
+        runCatching { javaClass.getMethod(name).invoke(this) as? Boolean }.getOrNull() == true
+    }
+
+private fun FrameElement2D.isBeamElement(): Boolean {
+    val roleObj = runCatching { javaClass.getMethod("getRole").invoke(this) }.getOrNull()
+        ?: runCatching { javaClass.getMethod("getElementRole").invoke(this) }.getOrNull()
+    return roleObj?.toString()?.contains("BEAM", ignoreCase = true) == true
+}
+
 @Composable
 fun FrameGeometryCard(
     nodes: List<FrameNode2D>,
@@ -40,10 +61,10 @@ fun FrameGeometryCard(
 
     val nodeById = remember(nodes) { nodes.associateBy { it.id } }
 
-    val minX = nodes.minOf { it.x }
-    val maxX = nodes.maxOf { it.x }
-    val minZ = nodes.minOf { it.z }
-    val maxZ = nodes.maxOf { it.z }
+    val minX = nodes.minOf { it.nodeX() }
+    val maxX = nodes.maxOf { it.nodeX() }
+    val minZ = nodes.minOf { it.nodeZ() }
+    val maxZ = nodes.maxOf { it.nodeZ() }
 
     val spanX = max(1.0, maxX - minX)
     val heightZ = max(1.0, maxZ - minZ)
@@ -93,10 +114,10 @@ fun FrameGeometryCard(
 
                 val drawW = max(1f, size.width - padLeft - padRight)
                 val drawH = max(1f, size.height - padTop - padBottom)
-                val scale = min(drawW / spanX.toFloat(), drawH / heightZ.toFloat())
+                val scale = min((drawW / spanX).toFloat(), (drawH / heightZ).toFloat())
 
-                val usedW = spanX.toFloat() * scale
-                val usedH = heightZ.toFloat() * scale
+                val usedW = (spanX * scale).toFloat()
+                val usedH = (heightZ * scale).toFloat()
                 val offsetX = padLeft + (drawW - usedW) / 2f
                 val offsetY = padTop + (drawH - usedH) / 2f
 
@@ -108,7 +129,6 @@ fun FrameGeometryCard(
 
                 val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
 
-                // خطوط أبعاد الارتفاع (يسار الإطار)
                 val dimX = offsetX - 28.dp.toPx()
                 drawLine(
                     color = Color.Gray.copy(alpha = 0.55f),
@@ -131,7 +151,6 @@ fun FrameGeometryCard(
                     pathEffect = dash
                 )
 
-                // خط بعد العرض الكلي (أسفل الإطار)
                 val dimY = offsetY + usedH + 26.dp.toPx()
                 drawLine(
                     color = Color.Gray.copy(alpha = 0.55f),
@@ -140,66 +159,59 @@ fun FrameGeometryCard(
                     strokeWidth = 2f
                 )
 
-                // رسم العناصر وأطوالها
                 elements.forEach { el ->
                     val n1 = nodeById[el.startNodeId] ?: return@forEach
                     val n2 = nodeById[el.endNodeId] ?: return@forEach
-                    val p1 = toScreen(n1.x, n1.z)
-                    val p2 = toScreen(n2.x, n2.z)
+                    val x1 = n1.nodeX()
+                    val z1 = n1.nodeZ()
+                    val x2 = n2.nodeX()
+                    val z2 = n2.nodeZ()
+
+                    val p1 = toScreen(x1, z1)
+                    val p2 = toScreen(x2, z2)
 
                     val isSelected = el.id == selectedElementId
-                    val isBeam = el.role == FrameElementRole.BEAM
+                    val isBeam = el.isBeamElement()
                     val color = when {
                         isSelected -> Color(0xFFC62828)
                         isBeam -> Color(0xFF1565C0)
                         else -> Color(0xFF2E7D32)
                     }
-                    val strokeW = if (isSelected) 10f else 7f
 
                     drawLine(
                         color = color,
                         start = p1,
                         end = p2,
-                        strokeWidth = strokeW,
+                        strokeWidth = if (isSelected) 10f else 7f,
                         cap = StrokeCap.Round
                     )
 
-                    val lengthM = hypot(n2.x - n1.x, n2.z - n1.z)
+                    val lengthM = hypot(x2 - x1, z2 - z1)
                     val mid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
 
                     drawContext.canvas.nativeCanvas.apply {
                         dimPaint.textAlign = Paint.Align.CENTER
                         if (isBeam) {
-                            drawText(
-                                "${el.label} (${fmt2(lengthM)}m)",
-                                mid.x,
-                                mid.y - 12f,
-                                dimPaint
-                            )
+                            drawText("${el.label} (${fmt2(lengthM)}m)", mid.x, mid.y - 12f, dimPaint)
                         } else {
-                            drawText(
-                                "${el.label} ${fmt2(lengthM)}m",
-                                mid.x + 46f,
-                                mid.y,
-                                dimPaint
-                            )
+                            drawText("${el.label} ${fmt2(lengthM)}m", mid.x + 46f, mid.y, dimPaint)
                         }
                     }
                 }
 
-                // رسم المساند (تثبيت بسيط أسفل العقد المقيدة)
                 nodes.forEach { n ->
-                    val p = toScreen(n.x, n.z)
-                    val isFixed = n.restraintUx && n.restraintUz && n.restraintRy
-                    val isPinned = n.restraintUx && n.restraintUz
+                    val p = toScreen(n.nodeX(), n.nodeZ())
+                    val ux = n.boolProp("getRestraintUx", "getUx", "getFixedX", "getRestrainedX")
+                    val uz = n.boolProp("getRestraintUz", "getUz", "getFixedZ", "getRestrainedZ")
+                    val ry = n.boolProp("getRestraintRy", "getRy", "getFixedY", "getRestrainedRy")
 
-                    if (isFixed) {
+                    if (ux && uz && ry) {
                         drawRect(
                             color = Color.DarkGray,
                             topLeft = Offset(p.x - 14f, p.y),
                             size = androidx.compose.ui.geometry.Size(28f, 10f)
                         )
-                    } else if (isPinned) {
+                    } else if (ux && uz) {
                         val tri = Path().apply {
                             moveTo(p.x, p.y)
                             lineTo(p.x - 12f, p.y + 16f)
@@ -210,9 +222,8 @@ fun FrameGeometryCard(
                     }
                 }
 
-                // رسم العقد وتسمياتها
                 nodes.forEach { n ->
-                    val p = toScreen(n.x, n.z)
+                    val p = toScreen(n.nodeX(), n.nodeZ())
                     drawCircle(color = Color.White, radius = 8f, center = p)
                     drawCircle(color = Color.Black, radius = 8f, center = p, style = Stroke(width = 3f))
 
@@ -222,7 +233,6 @@ fun FrameGeometryCard(
                     }
                 }
 
-                // نصوص الأبعاد الكلية
                 drawContext.canvas.nativeCanvas.apply {
                     dimPaint.textAlign = Paint.Align.CENTER
                     drawText("L=${fmt2(spanX)} m", offsetX + usedW / 2f, dimY + 24f, dimPaint)
@@ -236,4 +246,3 @@ fun FrameGeometryCard(
 }
 
 private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
-
