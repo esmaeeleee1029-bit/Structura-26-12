@@ -81,8 +81,7 @@ fun FrameGeometryCard(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            
-            Canvas(
+                        Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(230.dp)
@@ -237,3 +236,4 @@ fun FrameGeometryCard(
 }
 
 private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
+
