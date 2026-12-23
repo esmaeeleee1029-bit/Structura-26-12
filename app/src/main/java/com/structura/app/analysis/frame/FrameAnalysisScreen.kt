@@ -456,9 +456,39 @@ private fun AddNodeDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
                 )
-                OutlinedTextField(
+                                OutlinedTextField(
                     value = zText,
                     onValueChange = { zText = it },
                     label = { Text("Z (m)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-             
+                    singleLine = true
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Checkbox(checked = rx, onCheckedChange = { rx = it })
+                    Text("Ux")
+                    Checkbox(checked = rz, onCheckedChange = { rz = it })
+                    Text("Uz")
+                    Checkbox(checked = ry, onCheckedChange = { ry = it })
+                    Text("Ry")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val x = xText.toDoubleOrNull() ?: 0.0
+                    val z = zText.toDoubleOrNull() ?: 0.0
+                    onConfirm(label, x, z, rx, rz, ry)
+                }
+            ) {
+                Text("إضافة")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
