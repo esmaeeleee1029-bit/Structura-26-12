@@ -1,5 +1,6 @@
 package com.structura.app.analysis.frame
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,11 +24,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,6 +125,105 @@ fun FrameDiagramsCard(
                     values = stations.map { it.momentKNm },
                     unit = "kN·m",
                     accentColor = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForceDiagramCanvas(
+    title: String,
+    values: List<Double>,
+    unit: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    if (values.isEmpty()) return
+
+    val minVal = values.minOrNull() ?: 0.0
+    val maxVal = values.maxOrNull() ?: 0.0
+    val absMax = max(abs(minVal), abs(maxVal)).coerceAtLeast(1e-6)
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentColor
+                )
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        text = "min=${fmt2(minVal)} | max=${fmt2(maxVal)} $unit",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val zeroY = h / 2f
+
+                drawLine(
+                    color = Color.Gray.copy(alpha = 0.55f),
+                    start = Offset(0f, zeroY),
+                    end = Offset(w, zeroY),
+                    strokeWidth = 2f
+                )
+
+                if (values.size == 1) {
+                    val y = (zeroY - (values.first() / absMax) * (h * 0.42f)).toFloat()
+                    drawLine(
+                        color = accentColor,
+                        start = Offset(0f, zeroY),
+                        end = Offset(0f, y),
+                        strokeWidth = 4f
+                    )
+                    return@Canvas
+                }
+
+                val stepX = w / (values.size - 1).coerceAtLeast(1)
+                val curvePath = Path()
+                val fillPath = Path().apply {
+                    moveTo(0f, zeroY)
+                }
+
+                values.forEachIndexed { idx, v ->
+                    val x = idx * stepX
+                    val y = (zeroY - (v / absMax) * (h * 0.42f)).toFloat()
+                    if (idx == 0) curvePath.moveTo(x, y) else curvePath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
+
+                fillPath.lineTo((values.size - 1) * stepX, zeroY)
+                fillPath.close()
+
+                drawPath(
+                    path = fillPath,
+                    color = accentColor.copy(alpha = 0.18f)
+                )
+                drawPath(
+                    path = curvePath,
+                    color = accentColor,
+                    style = Stroke(
+                        width = 4f,
+                        cap = StrokeCap.Round
+                    )
                 )
             }
         }
