@@ -73,25 +73,21 @@ fun FrameAnalysisScreen(
     }
 
     val activeReport = uiState.reports[uiState.selectedCaseId]
-    val nodesList = remember(uiState.project.nodes) {
-        (uiState.project.nodes as? Map<*, *>)?.values?.filterIsInstance<FrameNode2D>()
-            ?: uiState.project.nodes.toList()
-    }
-    val elementsList = remember(uiState.project.elements) {
-        (uiState.project.elements as? Map<*, *>)?.values?.filterIsInstance<FrameElement2D>()
-            ?: uiState.project.elements.toList()
-    }
-    val loadCasesList = remember(uiState.project.loadCases) {
-        (uiState.project.loadCases as? Map<*, *>)?.values?.filterIsInstance<FrameLoadCase>()
-            ?: uiState.project.loadCases.toList()
-    }
+    val nodesList = uiState.project.nodes
+    val elementsList = uiState.project.elements
+    val loadCasesList = uiState.project.loadCases
+    val primaryMaterial = elementsList.firstOrNull()?.material
+
     val nodeLabels = remember(nodesList) {
         nodesList.associate { node -> node.id to node.label }
     }
     val designReport = uiState.lastDesignReport ?: activeReport?.let { rep ->
         FrameDesignEngine.designReport(
             report = rep,
-            elements = elementsList
+            elements = elementsList,
+            fcMPa = primaryMaterial?.fcPrimeMPa ?: 20.0,
+            fyMPa = primaryMaterial?.fyMPa ?: 400.0,
+            fytMPa = primaryMaterial?.fypMPa ?: 240.0
         )
     }
 
@@ -164,8 +160,11 @@ fun FrameAnalysisScreen(
             }
 
             item {
+                val fcText = fmt1(primaryMaterial?.fcPrimeMPa ?: 20.0)
+                val fyText = fmt1(primaryMaterial?.fyMPa ?: 400.0)
+                val fytText = fmt1(primaryMaterial?.fypMPa ?: 240.0)
                 Text(
-                    text = "اصطلاح الإشارات: Rz يتبع المحور العالمي Z (موجب للأعلى، سالب للأسفل). التصميم المبدئي وفق ACI 318 (fc'=20 MPa, fy=420 MPa).",
+                    text = "اصطلاح الإشارات: Rz يتبع المحور العالمي Z (موجب للأعلى، سالب للأسفل). التصميم وفق ACI 318 (fc'=$fcText MPa, fy=$fyText MPa, fyt=$fytText MPa).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
