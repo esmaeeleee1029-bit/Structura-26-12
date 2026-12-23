@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -29,22 +32,59 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-private fun FrameNode2D.nodeX(): Double =
-    runCatching { javaClass.getMethod("getX").invoke(this) as? Double }.getOrNull()
-        ?: runCatching { javaClass.getMethod("getXM").invoke(this) as? Double }.getOrNull()
+private fun Any.readNumberByNameContains(vararg keywords: String): Double? {
+    for (method in javaClass.methods) {
+        val name = method.name.lowercase(Locale.US)
+        if (method.parameterCount == 0 && keywords.any { k -> name.contains(k) }) {
+            val value = runCatching { method.invoke(this) }.getOrNull()
+            when (value) {
+                is Double -> if (value.isFinite()) return value
+                is Float -> if (value.isFinite()) return value.toDouble()
+                is Int -> return value.toDouble()
+                is Long -> return value.toDouble()
+            }
+        }
+    }
+
+    var cls: Class<*>? = javaClass
+    while (cls != null && cls != Any::class.java) {
+        for (field in cls.declaredFields) {
+            val fname = field.name.lowercase(Locale.US)
+            if (keywords.any { k -> fname.contains(k) }) {
+                val value = runCatching {
+                    field.isAccessible = true
+                    field.get(this)
+                }.getOrNull()
+                when (value) {
+                    is Double -> if (value.isFinite()) return value
+                    is Float -> if (value.isFinite()) return value.toDouble()
+                    is Int -> return value.toDouble()
+                    is Long -> return value.toDouble()
+                }
+            }
+        }
+        cls = cls.superclass
+    }
+    return null
+}
+
+private fun Any.nodeX(): Double =
+    readNumberByNameContains("xm", "xmeter", "coordx", "posx")
+        ?: readNumberByNameContains("x")
         ?: 0.0
 
-private fun FrameNode2D.nodeZ(): Double =
-    runCatching { javaClass.getMethod("getZ").invoke(this) as? Double }.getOrNull()
-        ?: runCatching { javaClass.getMethod("getZM").invoke(this) as? Double }.getOrNull()
+private fun Any.nodeZ(): Double =
+    readNumberByNameContains("zm", "zmeter", "coordz", "posz")
+        ?: readNumberByNameContains("z")
+        ?: readNumberByNameContains("y")
         ?: 0.0
 
-private fun FrameNode2D.boolProp(vararg getters: String): Boolean =
+private fun Any.boolProp(vararg getters: String): Boolean =
     getters.any { name ->
         runCatching { javaClass.getMethod(name).invoke(this) as? Boolean }.getOrNull() == true
     }
 
-private fun FrameElement2D.isBeamElement(): Boolean {
+private fun Any.isBeamElement(): Boolean {
     val roleObj = runCatching { javaClass.getMethod("getRole").invoke(this) }.getOrNull()
         ?: runCatching { javaClass.getMethod("getElementRole").invoke(this) }.getOrNull()
     return roleObj?.toString()?.contains("BEAM", ignoreCase = true) == true
@@ -88,17 +128,23 @@ fun FrameGeometryCard(
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "مخطط الإطار والأبعاد الهندسية",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "L=${fmt2(spanX)}m | H=${fmt2(heightZ)}m",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -209,7 +255,7 @@ fun FrameGeometryCard(
                         drawRect(
                             color = Color.DarkGray,
                             topLeft = Offset(p.x - 14f, p.y),
-                            size = androidx.compose.ui.geometry.Size(28f, 10f)
+                            size = Size(28f, 10f)
                         )
                     } else if (ux && uz) {
                         val tri = Path().apply {
@@ -222,14 +268,15 @@ fun FrameGeometryCard(
                     }
                 }
 
-                nodes.forEach { n ->
+                nodes.forEachIndexed { index, n ->
                     val p = toScreen(n.nodeX(), n.nodeZ())
                     drawCircle(color = Color.White, radius = 8f, center = p)
                     drawCircle(color = Color.Black, radius = 8f, center = p, style = Stroke(width = 3f))
 
+                    val labelOffsetY = if (index % 2 == 0) -16f else 28f
                     drawContext.canvas.nativeCanvas.apply {
                         textPaint.textAlign = Paint.Align.CENTER
-                        drawText(n.label, p.x, p.y - 14f, textPaint)
+                        drawText(n.label, p.x, p.y + labelOffsetY, textPaint)
                     }
                 }
 
