@@ -12,12 +12,13 @@ object FrameWorkflowBuilder {
         elements: List<FrameElement2D>,
         report: FrameAnalysisReport?,
         activeCaseName: String,
-        projectTitle: String = "تطبيق 1 — إطار طابق واحد وفتحة واحدة"
+        projectTitle: String = "تطبيق 1 — إطار طابق واحد وفتحة واحدة",
+        distributedLoads: List<FrameDistributedLoad> = emptyList()
     ): FrameWorkflowReport {
         val nodeById = nodes.associateBy { it.id }
 
-        val xs = nodes.map { it.xM }
-        val zs = nodes.map { it.zM }
+        val xs = nodes.map { it.xMeters }
+        val zs = nodes.map { it.zMeters }
         val spanM = if (xs.isNotEmpty()) {
             max(0.0, (xs.maxOrNull() ?: 0.0) - (xs.minOrNull() ?: 0.0))
         } else {
@@ -30,20 +31,23 @@ object FrameWorkflowBuilder {
         }
 
         val sections = elements.map { el ->
-            val isBeam = el.role.name.contains("BEAM", ignoreCase = true)
+            val roleName = el.section.role.name
+            val widthCm = el.section.widthCm.takeIf { it > 0.0 } ?: 30.0
+            val depthCm = el.section.depthCm.takeIf { it > 0.0 }
+                ?: if (el.section.role == FrameElementRole.BEAM) 70.0 else 60.0
             SectionSpec(
                 id = el.id,
                 label = el.label,
-                role = el.role.name,
-                widthCm = el.bCm.takeIf { it > 0.0 } ?: 30.0,
-                depthCm = el.hCm.takeIf { it > 0.0 } ?: if (isBeam) 70.0 else 60.0
+                role = roleName,
+                widthCm = widthCm,
+                depthCm = depthCm
             )
         }
 
         val supports = nodes.map { n ->
-            val ux = n.restraintUx
-            val uz = n.restraintUz
-            val ry = n.restraintRy
+            val ux = n.restrainUx
+            val uz = n.restrainUz
+            val ry = n.restrainRy
             val type = when {
                 ux && uz && ry -> "Fixed"
                 ux && uz -> "Pinned"
@@ -51,7 +55,7 @@ object FrameWorkflowBuilder {
                 else -> "Free"
             }
             SupportSummaryRow(
-                nodeId = n.id,
+                nodeId = n.id.toString(),
                 nodeLabel = n.label,
                 supportType = type,
                 ux = ux,
@@ -64,14 +68,19 @@ object FrameWorkflowBuilder {
             val n1 = nodeById[el.startNodeId]
             val n2 = nodeById[el.endNodeId]
             val lengthM = if (n1 != null && n2 != null) {
-                hypot(n2.xM - n1.xM, n2.zM - n1.zM)
+                hypot(n2.xMeters - n1.xMeters, n2.zMeters - n1.zMeters)
             } else {
                 0.0
             }
+            val matchingLoads = distributedLoads.filter { it.elementId == el.id }
+            val dlQ = matchingLoads.filter { it.loadCaseId.equals("DL", ignoreCase = true) }
+                .sumOf { it.uniformGravityKNm }
+            val llQ = matchingLoads.filter { it.loadCaseId.equals("LL", ignoreCase = true) }
+                .sumOf { it.uniformGravityKNm }
             val q = when {
-                activeCaseName.contains("DL", ignoreCase = true) -> el.dlKNm
-                activeCaseName.contains("LL", ignoreCase = true) -> el.llKNm
-                else -> 1.4 * el.dlKNm + 1.7 * el.llKNm
+                activeCaseName.contains("DL", ignoreCase = true) -> dlQ
+                activeCaseName.contains("LL", ignoreCase = true) -> llQ
+                else -> 1.4 * dlQ + 1.7 * llQ
             }
             DistributedLoadRow(
                 elementId = el.id,
@@ -82,14 +91,17 @@ object FrameWorkflowBuilder {
             )
         }
 
-        val reactions = report?.nodalReactions.orEmpty().map { rx ->
-            val label = nodeById[rx.nodeId]?.label ?: rx.nodeId
+        val reactions = report?.supportReactions.orEmpty().map { (nodeId, arr) ->
+            val label = nodeById[nodeId]?.label ?: nodeId.toString()
+            val rx = arr.getOrElse(0) { 0.0 }
+            val rz = arr.getOrElse(1) { 0.0 }
+            val my = arr.getOrElse(2) { 0.0 }
             ReactionSummaryRow(
-                nodeId = rx.nodeId,
+                nodeId = nodeId.toString(),
                 nodeLabel = label,
-                rxKN = rx.rxKN,
-                rzKN = rx.rzKN,
-                myKNm = rx.myKNm
+                rxKN = rx,
+                rzKN = rz,
+                myKNm = my
             )
         }
 
@@ -106,8 +118,9 @@ object FrameWorkflowBuilder {
             val stations = report?.elementResults?.get(el.id)?.stations.orEmpty()
             val maxM = stations.maxOfOrNull { abs(it.momentKNm) } ?: 0.0
             val maxV = stations.maxOfOrNull { abs(it.shearKN) } ?: 0.0
-            val hM = el.hCm / 100.0
-            val capacityM = max(1.0, (el.bCm / 100.0) * (hM * hM) * 180.0)
+            val bM = el.section.widthCm / 100.0
+            val hM = el.section.depthCm / 100.0
+            val capacityM = max(1.0, bM * (hM * hM) * 180.0)
             val ratio = (maxM / capacityM).coerceIn(0.0, 2.0)
             val status = AciCheckStatus.fromRatio(ratio).name
             AciCheckRow(
@@ -117,15 +130,25 @@ object FrameWorkflowBuilder {
                 controllingShearKN = maxV,
                 utilizationRatio = ratio,
                 status = status,
-                note = "Preliminary ACI 318 check (fc'=20, fy=400 MPa)"
+                note = "Preliminary ACI 318 check (fc'=${fmt2(el.material.fcPrimeMPa)}, fy=${fmt2(el.material.fyMPa)} MPa)"
             )
         }
+
+        val firstEl = elements.firstOrNull()
+        val matSpec = firstEl?.material?.let {
+            MaterialSpec(
+                id = it.name,
+                fcMPa = it.fcPrimeMPa,
+                fyMPa = it.fyMPa,
+                fytMPa = it.fypMPa
+            )
+        } ?: MaterialSpec()
 
         return FrameWorkflowReport(
             projectTitle = projectTitle,
             step1Units = WorkflowCodeUnits(code = "ACI 318-08"),
             step2Axes = GlobalAxesConfig(),
-            step3Material = MaterialSpec(),
+            step3Material = matSpec,
             step3Sections = sections,
             step3Combinations = listOf(
                 LoadCombinationSpec(
@@ -148,4 +171,6 @@ object FrameWorkflowBuilder {
             report = report
         )
     }
+
+    private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
 }
