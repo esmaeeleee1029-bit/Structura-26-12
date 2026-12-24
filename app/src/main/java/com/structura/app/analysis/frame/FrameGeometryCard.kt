@@ -1,7 +1,9 @@
 package com.structura.app.analysis.frame
 
 import android.graphics.Paint
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,7 +116,6 @@ private fun distToSegment(p: Offset, a: Offset, b: Offset): Float {
     val projY = a.y + t * vy
     return hypot(p.x - projX, p.y - projY)
 }
-
 @Composable
 fun FrameGeometryCard(
     nodes: List<FrameNode2D>,
@@ -128,6 +130,7 @@ fun FrameGeometryCard(
     var showLabels by remember { mutableStateOf(true) }
     var showDimensions by remember { mutableStateOf(true) }
     var showSupports by remember { mutableStateOf(true) }
+    var showReferenceSpec by rememberSaveable { mutableStateOf(true) }
 
     val nodeById = remember(nodes) { nodes.associateBy { it.id } }
 
@@ -142,21 +145,28 @@ fun FrameGeometryCard(
     val textPaint = remember {
         Paint().apply {
             isAntiAlias = true
-            textSize = 25f
+            textSize = 24f
             color = android.graphics.Color.rgb(33, 33, 33)
         }
     }
     val dimPaint = remember {
         Paint().apply {
             isAntiAlias = true
-            textSize = 23f
+            textSize = 22f
             color = android.graphics.Color.rgb(21, 101, 192)
+        }
+    }
+    val loadPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textSize = 20f
+            color = android.graphics.Color.rgb(183, 28, 28)
         }
     }
     val beamLabelBgPaint = remember {
         Paint().apply {
             isAntiAlias = true
-            color = android.graphics.Color.argb(235, 243, 237, 247)
+            color = android.graphics.Color.argb(240, 243, 237, 247)
         }
     }
 
@@ -216,7 +226,7 @@ fun FrameGeometryCard(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp)
+                    .height(275.dp)
                     .pointerInput(elements, onSelectElement) {
                         detectTapGestures { tapOffset ->
                             val hit = segmentsCache
@@ -232,7 +242,7 @@ fun FrameGeometryCard(
 
                 val padLeft = 74.dp.toPx()
                 val padRight = 74.dp.toPx()
-                val padTop = 52.dp.toPx()
+                val padTop = 64.dp.toPx()
                 val padBottom = 56.dp.toPx()
 
                 val drawW = max(1f, size.width - padLeft - padRight)
@@ -282,7 +292,8 @@ fun FrameGeometryCard(
                         strokeWidth = 2f
                     )
                 }
-                                elements.forEach { el ->
+
+                elements.forEach { el ->
                     val n1 = nodeById[el.startNodeId] ?: return@forEach
                     val n2 = nodeById[el.endNodeId] ?: return@forEach
                     val x1 = n1.nodeX()
@@ -310,6 +321,26 @@ fun FrameGeometryCard(
                         cap = StrokeCap.Round
                     )
 
+                    if (isBeam) {
+                        val topY = min(p1.y, p2.y) - 20f
+                        val steps = 10
+                        drawLine(
+                            color = Color(0xFFC62828),
+                            start = Offset(p1.x, topY),
+                            end = Offset(p2.x, topY),
+                            strokeWidth = 2f
+                        )
+                        for (i in 0..steps) {
+                            val ax = p1.x + (p2.x - p1.x) * (i / steps.toFloat())
+                            drawLine(
+                                color = Color(0xFFC62828),
+                                start = Offset(ax, topY),
+                                end = Offset(ax, min(p1.y, p2.y) - 3f),
+                                strokeWidth = 1.6f
+                            )
+                        }
+                    }
+
                     if (showLabels) {
                         val lengthM = hypot(x2 - x1, z2 - z1)
                         val mid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
@@ -319,7 +350,7 @@ fun FrameGeometryCard(
                         drawContext.canvas.nativeCanvas.apply {
                             if (isBeam) {
                                 val beamLabelPaint = Paint(dimPaint).apply {
-                                    textSize = 20f
+                                    textSize = 19f
                                     textAlign = Paint.Align.CENTER
                                 }
                                 val labelText = "${el.label} (${fmt2(lengthM)}m)"
@@ -328,15 +359,18 @@ fun FrameGeometryCard(
                                     padLeft + textW / 2f,
                                     size.width - padRight - textW / 2f
                                 )
-                                val labelY = (min(p1.y, p2.y) - 42f).coerceAtLeast(24f)
+                                val labelY = (min(p1.y, p2.y) - 34f).coerceAtLeast(22f)
                                 drawRect(
                                     centerLabelX - textW / 2f - 6f,
-                                    labelY - 20f,
+                                    labelY - 19f,
                                     centerLabelX + textW / 2f + 6f,
                                     labelY + 5f,
                                     beamLabelBgPaint
                                 )
                                 drawText(labelText, centerLabelX, labelY, beamLabelPaint)
+
+                                loadPaint.textAlign = Paint.Align.LEFT
+                                drawText("DL=30, LL=25 kN/m", p1.x + 4f, labelY - 22f, loadPaint)
                             } else if (isLeftSide) {
                                 dimPaint.textAlign = Paint.Align.LEFT
                                 drawText("${el.label} ${fmt2(lengthM)}m", mid.x + 14f, mid.y, dimPaint)
@@ -358,9 +392,18 @@ fun FrameGeometryCard(
                         if (ux && uz && ry) {
                             drawRect(
                                 color = Color.DarkGray,
-                                topLeft = Offset(p.x - 16f, p.y + 8f),
-                                size = Size(32f, 10f)
+                                topLeft = Offset(p.x - 18f, p.y + 8f),
+                                size = Size(36f, 10f)
                             )
+                            for (h in -2..2) {
+                                val hx = p.x + h * 7f
+                                drawLine(
+                                    color = Color.DarkGray,
+                                    start = Offset(hx, p.y + 18f),
+                                    end = Offset(hx - 5f, p.y + 26f),
+                                    strokeWidth = 2f
+                                )
+                            }
                         } else if (ux && uz) {
                             val tri = Path().apply {
                                 moveTo(p.x, p.y + 8f)
@@ -380,7 +423,7 @@ fun FrameGeometryCard(
 
                     if (showLabels) {
                         val isTop = n.nodeZ() >= (minZ + maxZ) / 2.0
-                        val labelY = if (isTop) p.y - 16f else p.y + 42f + (if (index % 2 == 0) 0f else 12f)
+                        val labelY = if (isTop) p.y - 16f else p.y + 44f + (if (index % 2 == 0) 0f else 12f)
                         drawContext.canvas.nativeCanvas.apply {
                             textPaint.textAlign = Paint.Align.CENTER
                             drawText(n.label, p.x, labelY, textPaint)
@@ -421,6 +464,54 @@ fun FrameGeometryCard(
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showReferenceSpec = !showReferenceSpec },
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                shape = MaterialTheme.shapes.small
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "مرجع تطبيق 1 (ETABS17 — ACI 318-08)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (showReferenceSpec) "▲" else "▼",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    AnimatedVisibility(visible = showReferenceSpec) {
+                        Column(
+                            modifier = Modifier.padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "الجائز B1 (30×70 cm, 7m) | العمود C1 (30×60 cm, 5m) | مساند وثّاق",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                text = "الأحمال: DL=30 kN/m، LL=25 kN/m | التركيب: U1=1.4DL+1.7LL",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                text = "المواد: fc'=20 MPa، fy=400 MPa، fyp=240 MPa | خطوات 1–10 (K, M, R, T, N)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
