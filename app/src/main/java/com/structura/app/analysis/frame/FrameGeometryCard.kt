@@ -95,10 +95,31 @@ private fun Any.nodeZ(): Double =
         ?: readNumberByNameContains("y")
         ?: 0.0
 
-private fun Any.boolProp(vararg getters: String): Boolean =
-    getters.any { name ->
-        runCatching { javaClass.getMethod(name).invoke(this) as? Boolean }.getOrNull() == true
+private fun Any.boolProp(vararg getters: String): Boolean {
+    if (getters.any { name ->
+            runCatching { javaClass.getMethod(name).invoke(this) as? Boolean }.getOrNull() == true
+        }
+    ) {
+        return true
     }
+
+    val targets = getters.map { it.removePrefix("get").removePrefix("is").lowercase(Locale.US) }
+    var cls: Class<*>? = javaClass
+    while (cls != null && cls != Any::class.java) {
+        for (field in cls.declaredFields) {
+            val fname = field.name.lowercase(Locale.US)
+            if (targets.any { t -> fname == t || fname.contains(t) }) {
+                val v = runCatching {
+                    field.isAccessible = true
+                    field.get(this)
+                }.getOrNull()
+                if (v is Boolean && v) return true
+            }
+        }
+        cls = cls.superclass
+    }
+    return false
+}
 
 private fun Any.isBeamElement(): Boolean {
     val roleObj = runCatching { javaClass.getMethod("getRole").invoke(this) }.getOrNull()
@@ -116,6 +137,7 @@ private fun distToSegment(p: Offset, a: Offset, b: Offset): Float {
     val projY = a.y + t * vy
     return hypot(p.x - projX, p.y - projY)
 }
+
 @Composable
 fun FrameGeometryCard(
     nodes: List<FrameNode2D>,
@@ -226,7 +248,7 @@ fun FrameGeometryCard(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(275.dp)
+                    .height(285.dp)
                     .pointerInput(elements, onSelectElement) {
                         detectTapGestures { tapOffset ->
                             val hit = segmentsCache
@@ -242,8 +264,8 @@ fun FrameGeometryCard(
 
                 val padLeft = 74.dp.toPx()
                 val padRight = 74.dp.toPx()
-                val padTop = 64.dp.toPx()
-                val padBottom = 56.dp.toPx()
+                val padTop = 76.dp.toPx()
+                val padBottom = 64.dp.toPx()
 
                 val drawW = max(1f, size.width - padLeft - padRight)
                 val drawH = max(1f, size.height - padTop - padBottom)
@@ -262,7 +284,7 @@ fun FrameGeometryCard(
 
                 val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
                 val dimX = offsetX - 24.dp.toPx()
-                val dimY = offsetY + usedH + 34.dp.toPx()
+                val dimY = offsetY + usedH + 36.dp.toPx()
 
                 if (showDimensions) {
                     drawLine(
@@ -292,8 +314,7 @@ fun FrameGeometryCard(
                         strokeWidth = 2f
                     )
                 }
-
-                elements.forEach { el ->
+                                elements.forEach { el ->
                     val n1 = nodeById[el.startNodeId] ?: return@forEach
                     val n2 = nodeById[el.endNodeId] ?: return@forEach
                     val x1 = n1.nodeX()
@@ -359,7 +380,7 @@ fun FrameGeometryCard(
                                     padLeft + textW / 2f,
                                     size.width - padRight - textW / 2f
                                 )
-                                val labelY = (min(p1.y, p2.y) - 34f).coerceAtLeast(22f)
+                                val labelY = (min(p1.y, p2.y) - 48f).coerceAtLeast(24f)
                                 drawRect(
                                     centerLabelX - textW / 2f - 6f,
                                     labelY - 19f,
@@ -385,9 +406,21 @@ fun FrameGeometryCard(
                 if (showSupports) {
                     nodes.forEach { n ->
                         val p = toScreen(n.nodeX(), n.nodeZ())
-                        val ux = n.boolProp("getRestraintUx", "getUx", "getFixedX", "getRestrainedX")
-                        val uz = n.boolProp("getRestraintUz", "getUz", "getFixedZ", "getRestrainedZ")
-                        val ry = n.boolProp("getRestraintRy", "getRy", "getFixedY", "getRestrainedRy")
+                        val ux = n.boolProp(
+                            "getRestrainUx", "isRestrainUx",
+                            "getRestraintUx", "isRestraintUx",
+                            "getUx", "getFixedX", "getRestrainedX"
+                        )
+                        val uz = n.boolProp(
+                            "getRestrainUz", "isRestrainUz",
+                            "getRestraintUz", "isRestraintUz",
+                            "getUz", "getFixedZ", "getRestrainedZ"
+                        )
+                        val ry = n.boolProp(
+                            "getRestrainRy", "isRestrainRy",
+                            "getRestraintRy", "isRestraintRy",
+                            "getRy", "getFixedY", "getRestrainedRy"
+                        )
 
                         if (ux && uz && ry) {
                             drawRect(
@@ -395,12 +428,18 @@ fun FrameGeometryCard(
                                 topLeft = Offset(p.x - 18f, p.y + 8f),
                                 size = Size(36f, 10f)
                             )
+                            drawLine(
+                                color = Color.DarkGray,
+                                start = Offset(p.x - 22f, p.y + 18f),
+                                end = Offset(p.x + 22f, p.y + 18f),
+                                strokeWidth = 2.5f
+                            )
                             for (h in -2..2) {
                                 val hx = p.x + h * 7f
                                 drawLine(
                                     color = Color.DarkGray,
                                     start = Offset(hx, p.y + 18f),
-                                    end = Offset(hx - 5f, p.y + 26f),
+                                    end = Offset(hx - 6f, p.y + 28f),
                                     strokeWidth = 2f
                                 )
                             }
@@ -412,6 +451,12 @@ fun FrameGeometryCard(
                                 close()
                             }
                             drawPath(tri, color = Color.DarkGray)
+                        } else if (uz || ux) {
+                            drawCircle(
+                                color = Color.DarkGray,
+                                radius = 9f,
+                                center = Offset(p.x, p.y + 17f)
+                            )
                         }
                     }
                 }
@@ -498,19 +543,21 @@ fun FrameGeometryCard(
                             modifier = Modifier.padding(top = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(
-                                text = "الجائز B1 (30×70 cm, 7m) | العمود C1 (30×60 cm, 5m) | مساند وثّاق",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = "الأحمال: DL=30 kN/m، LL=25 kN/m | التركيب: U1=1.4DL+1.7LL",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = "المواد: fc'=20 MPa، fy=400 MPa، fyp=240 MPa | خطوات 1–10 (K, M, R, T, N)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = "Beam B1 (30x70 cm, 7m) | Col C1 (30x60 cm, 5m) | Fixed",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = "DL=30 kN/m, LL=25 kN/m | U1 = 1.4 DL + 1.7 LL",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = "fc'=20 MPa, fy=400 MPa, fyp=240 MPa | Steps 1-10",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
