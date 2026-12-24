@@ -107,8 +107,14 @@ private fun distToSegment(p: Offset, a: Offset, b: Offset): Float {
     val vx = b.x - a.x
     val vy = b.y - a.y
     val lenSq = vx * vx + vy * vy
-    if (lenSq <= 1e-5f) return hypot(p.x -
-           @Composable
+    if (lenSq <= 1e-5f) return hypot(p.x - a.x, p.y - a.y)
+    val t = (((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq).coerceIn(0f, 1f)
+    val projX = a.x + t * vx
+    val projY = a.y + t * vy
+    return hypot(p.x - projX, p.y - projY)
+}
+
+@Composable
 fun FrameGeometryCard(
     nodes: List<FrameNode2D>,
     elements: List<FrameElement2D>,
@@ -423,5 +429,3 @@ fun FrameGeometryCard(
 }
 
 private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
-p.x, labelY
-                            
