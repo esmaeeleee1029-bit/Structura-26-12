@@ -62,6 +62,7 @@ data class DistributedLoadRow(
     val qKNm: Double,
     val direction: String = "Gravity (-Z)"
 )
+
 data class LateralSeismicConfig(
     val windEnabled: Boolean = false,
     val seismicEnabled: Boolean = false,
