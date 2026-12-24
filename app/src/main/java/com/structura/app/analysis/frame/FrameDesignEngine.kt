@@ -51,7 +51,7 @@ object FrameDesignEngine {
         coverMm: Double = 40.0,
         stirrupDiaMm: Double = 10.0,
         barDiaMm: Double = 20.0,
-        columnRho: Double = 0.01
+        columnRho: Double = 0.015
     ): FrameDesignReport {
         val beamDesigns = mutableListOf<BeamDesignResult>()
         val columnDesigns = mutableListOf<ColumnDesignResult>()
@@ -93,8 +93,7 @@ object FrameDesignEngine {
                         )
                     )
                 }
-
-                FrameElementRole.COLUMN -> {
+                                FrameElementRole.COLUMN -> {
                     val peakIdx = res.stations.indices.maxByOrNull { i ->
                         val st = res.stations[i]
                         abs(st.momentKNm) / 250.0 + abs(st.axialKN) / 1000.0
@@ -108,16 +107,25 @@ object FrameDesignEngine {
                     val phiC = 0.65
                     val poKN = (0.85 * fcMPa * (ag - columnRho * ag) + columnRho * ag * fyMPa) / 1000.0
                     val phiPnMax = 0.80 * phiC * poKN
+
                     val asFace = 0.5 * columnRho * ag
                     val dPrime = min(hMm * 0.25, coverMm + stirrupDiaMm + barDiaMm / 2.0)
-                    val approxPhiMn = phiC * (asFace * fyMPa * max(50.0, hMm - 2.0 * dPrime)) / 1e6
+                    val leverArmM = max(50.0, hMm - 2.0 * dPrime) / 1000.0
+                    val basePhiMn = phiC * (asFace * fyMPa * leverArmM) / 1e6
+                    val axialBoost = if (phiPnMax > 1e-6) {
+                        val pRatio = (pu / phiPnMax).coerceIn(0.0, 0.7)
+                        1.0 + 0.65 * pRatio
+                    } else {
+                        1.0
+                    }
+                    val approxPhiMn = max(1e-3, basePhiMn * axialBoost)
 
                     val axialRatio = if (phiPnMax > 1e-6) pu / phiPnMax else 0.0
                     val momentRatio = if (approxPhiMn > 1e-6) mu / approxPhiMn else 0.0
                     val isSafe = axialRatio <= 1.0 && momentRatio <= 1.0
 
                     val note = if (isSafe) {
-                        "مقبول مبدئياً (e=${fmt(eccMm)} mm)"
+                        "مقبول مبدئياً (e=${fmt(eccMm)} mm, D/C_M=${fmt(momentRatio)})"
                     } else {
                         "يحتاج تكبير مقطع/تسليح (e=${fmt(eccMm)} mm، D/C_M=${fmt(momentRatio)})"
                     }
