@@ -107,14 +107,8 @@ private fun distToSegment(p: Offset, a: Offset, b: Offset): Float {
     val vx = b.x - a.x
     val vy = b.y - a.y
     val lenSq = vx * vx + vy * vy
-    if (lenSq <= 1e-5f) return hypot(p.x - a.x, p.y - a.y)
-    val t = (((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq).coerceIn(0f, 1f)
-    val projX = a.x + t * vx
-    val projY = a.y + t * vy
-    return hypot(p.x - projX, p.y - projY)
-}
-
-@Composable
+    if (lenSq <= 1e-5f) return hypot(p.x -
+           @Composable
 fun FrameGeometryCard(
     nodes: List<FrameNode2D>,
     elements: List<FrameElement2D>,
@@ -142,21 +136,21 @@ fun FrameGeometryCard(
     val textPaint = remember {
         Paint().apply {
             isAntiAlias = true
-            textSize = 27f
+            textSize = 25f
             color = android.graphics.Color.rgb(33, 33, 33)
         }
     }
     val dimPaint = remember {
         Paint().apply {
             isAntiAlias = true
-            textSize = 25f
+            textSize = 23f
             color = android.graphics.Color.rgb(21, 101, 192)
         }
     }
     val beamLabelBgPaint = remember {
         Paint().apply {
             isAntiAlias = true
-            color = android.graphics.Color.argb(225, 243, 237, 247)
+            color = android.graphics.Color.argb(235, 243, 237, 247)
         }
     }
 
@@ -211,11 +205,12 @@ fun FrameGeometryCard(
                     label = { Text("المساند") }
                 )
             }
-                        Spacer(modifier = Modifier.height(8.dp))
+
+            Spacer(modifier = Modifier.height(8.dp))
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(250.dp)
+                    .height(260.dp)
                     .pointerInput(elements, onSelectElement) {
                         detectTapGestures { tapOffset ->
                             val hit = segmentsCache
@@ -231,7 +226,7 @@ fun FrameGeometryCard(
 
                 val padLeft = 74.dp.toPx()
                 val padRight = 74.dp.toPx()
-                val padTop = 40.dp.toPx()
+                val padTop = 52.dp.toPx()
                 val padBottom = 56.dp.toPx()
 
                 val drawW = max(1f, size.width - padLeft - padRight)
@@ -281,8 +276,7 @@ fun FrameGeometryCard(
                         strokeWidth = 2f
                     )
                 }
-
-                elements.forEach { el ->
+                                elements.forEach { el ->
                     val n1 = nodeById[el.startNodeId] ?: return@forEach
                     val n2 = nodeById[el.endNodeId] ?: return@forEach
                     val x1 = n1.nodeX()
@@ -319,7 +313,7 @@ fun FrameGeometryCard(
                         drawContext.canvas.nativeCanvas.apply {
                             if (isBeam) {
                                 val beamLabelPaint = Paint(dimPaint).apply {
-                                    textSize = 22f
+                                    textSize = 20f
                                     textAlign = Paint.Align.CENTER
                                 }
                                 val labelText = "${el.label} (${fmt2(lengthM)}m)"
@@ -328,12 +322,12 @@ fun FrameGeometryCard(
                                     padLeft + textW / 2f,
                                     size.width - padRight - textW / 2f
                                 )
-                                val labelY = min(p1.y, p2.y) - 26f
+                                val labelY = (min(p1.y, p2.y) - 42f).coerceAtLeast(24f)
                                 drawRect(
                                     centerLabelX - textW / 2f - 6f,
-                                    labelY - 22f,
+                                    labelY - 20f,
                                     centerLabelX + textW / 2f + 6f,
-                                    labelY + 6f,
+                                    labelY + 5f,
                                     beamLabelBgPaint
                                 )
                                 drawText(labelText, centerLabelX, labelY, beamLabelPaint)
@@ -429,3 +423,5 @@ fun FrameGeometryCard(
 }
 
 private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
+p.x, labelY
+                            
