@@ -84,7 +84,7 @@ object FrameWorkflowBuilder {
             }
             DistributedLoadRow(
                 elementId = el.id,
-                elementLabel = "${el.label} (${String.format(Locale.US, "%.2f", lengthM)}m)",
+                elementLabel = "${el.label} (${fmt2(lengthM)}m)",
                 loadCase = activeCaseName,
                 qKNm = q,
                 direction = "Gravity (-Z)"
@@ -93,15 +93,12 @@ object FrameWorkflowBuilder {
 
         val reactions = report?.supportReactions.orEmpty().map { (nodeId, arr) ->
             val label = nodeById[nodeId]?.label ?: nodeId.toString()
-            val rx = arr.getOrElse(0) { 0.0 }
-            val rz = arr.getOrElse(1) { 0.0 }
-            val my = arr.getOrElse(2) { 0.0 }
             ReactionSummaryRow(
                 nodeId = nodeId.toString(),
                 nodeLabel = label,
-                rxKN = rx,
-                rzKN = rz,
-                myKNm = my
+                rxKN = arr.getOrElse(0) { 0.0 },
+                rzKN = arr.getOrElse(1) { 0.0 },
+                myKNm = arr.getOrElse(2) { 0.0 }
             )
         }
 
@@ -114,28 +111,8 @@ object FrameWorkflowBuilder {
             isBalanced = abs(sumRx) <= 1.0 && abs(sumRz) >= 0.0
         )
 
-        val aciChecks = elements.map { el ->
-            val stations = report?.elementResults?.get(el.id)?.stations.orEmpty()
-            val maxM = stations.maxOfOrNull { abs(it.momentKNm) } ?: 0.0
-            val maxV = stations.maxOfOrNull { abs(it.shearKN) } ?: 0.0
-            val bM = el.section.widthCm / 100.0
-            val hM = el.section.depthCm / 100.0
-            val capacityM = max(1.0, bM * (hM * hM) * 180.0)
-            val ratio = (maxM / capacityM).coerceIn(0.0, 2.0)
-            val status = AciCheckStatus.fromRatio(ratio).name
-            AciCheckRow(
-                elementId = el.id,
-                elementLabel = el.label,
-                controllingMomentKNm = maxM,
-                controllingShearKN = maxV,
-                utilizationRatio = ratio,
-                status = status,
-                note = "Preliminary ACI 318 check (fc'=${fmt2(el.material.fcPrimeMPa)}, fy=${fmt2(el.material.fyMPa)} MPa)"
-            )
-        }
-
-        val firstEl = elements.firstOrNull()
-        val matSpec = firstEl?.material?.let {
+        val primaryMat = elements.firstOrNull()?.material
+        val matSpec = primaryMat?.let {
             MaterialSpec(
                 id = it.name,
                 fcMPa = it.fcPrimeMPa,
@@ -143,6 +120,12 @@ object FrameWorkflowBuilder {
                 fytMPa = it.fypMPa
             )
         } ?: MaterialSpec()
+
+        val aciChecks = buildAciChecksFromDesign(
+            report = report,
+            elements = elements,
+            matSpec = matSpec
+        )
 
         return FrameWorkflowReport(
             projectTitle = projectTitle,
@@ -170,6 +153,77 @@ object FrameWorkflowBuilder {
             step10AciChecks = aciChecks,
             report = report
         )
+    }
+
+    private fun buildAciChecksFromDesign(
+        report: FrameAnalysisReport?,
+        elements: List<FrameElement2D>,
+        matSpec: MaterialSpec
+    ): List<AciCheckRow> {
+        if (report == null || elements.isEmpty()) return emptyList()
+
+        val designReport = FrameDesignEngine.designReport(
+            report = report,
+            elements = elements,
+            fcMPa = matSpec.fcMPa,
+            fyMPa = matSpec.fyMPa,
+            fytMPa = matSpec.fytMPa
+        )
+
+        val beamById = designReport.beamDesigns.associateBy { it.elementId }
+        val colById = designReport.columnDesigns.associateBy { it.elementId }
+
+        return elements.mapNotNull { el ->
+            val elRes = report.elementResults[el.id]
+            val maxV = elRes?.maxShearAbsKNm ?: 0.0
+            val maxM = elRes?.maxMomentAbsKNm ?: 0.0
+
+            when (el.section.role) {
+                FrameElementRole.BEAM -> {
+                    val beam = beamById[el.id] ?: return@mapNotNull null
+                    val ctrlM = max(beam.topMomentKNm, beam.bottomMomentKNm)
+                    val flexRatio = (ctrlM / max(1.0, maxM.takeIf { it > 1e-6 } ?: ctrlM)).coerceIn(0.0, 1.0)
+                    val ratio = if (beam.shearOk) {
+                        max(0.35, flexRatio * 0.85)
+                    } else {
+                        1.25
+                    }
+                    val status = if (!beam.shearOk) {
+                        AciCheckStatus.FAIL
+                    } else {
+                        AciCheckStatus.fromRatio(ratio)
+                    }
+                    AciCheckRow(
+                        elementId = el.id,
+                        elementLabel = el.label,
+                        controllingMomentKNm = ctrlM,
+                        controllingShearKN = beam.maxShearKN,
+                        utilizationRatio = ratio,
+                        status = status.name,
+                        note = beam.notes
+                    )
+                }
+
+                FrameElementRole.COLUMN -> {
+                    val col = colById[el.id] ?: return@mapNotNull null
+                    val ratio = max(col.axialRatio, col.momentRatio)
+                    val status = when {
+                        !col.isSafe && ratio > 1.0 -> AciCheckStatus.FAIL
+                        !col.isSafe -> AciCheckStatus.WARN
+                        else -> AciCheckStatus.fromRatio(ratio)
+                    }
+                    AciCheckRow(
+                        elementId = el.id,
+                        elementLabel = el.label,
+                        controllingMomentKNm = col.momentKNm,
+                        controllingShearKN = maxV,
+                        utilizationRatio = ratio,
+                        status = status.name,
+                        note = col.notes
+                    )
+                }
+            }
+        }
     }
 
     private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)
